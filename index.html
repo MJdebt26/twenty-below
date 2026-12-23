@@ -2,7 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Twenty Below</title>
 <meta name="description" content="A night drive through the snow in a 2018 Silverado. Plays in your browser.">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png"><link rel="manifest" href="manifest.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <meta property="og:type" content="website"><meta property="og:title" content="Twenty Below"><meta property="og:description" content="A night drive through the snow in a 2018 Silverado. Plays in your browser.">
 <meta property="og:url" content="https://mjdebt26.github.io/twenty-below/"><meta property="og:image" content="https://mjdebt26.github.io/twenty-below/preview.jpg"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="720">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,6 +47,8 @@ kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2p
 @media(max-width:640px){.gantry{grid-template-columns:minmax(0,1fr);gap:11px}.sign{padding:16px 20px 13px}.keys{font-size:14px;gap:6px 14px}#bend{top:calc(var(--t) + 60px)}#hint{display:none}.kk{grid-template-columns:minmax(0,1fr)}}
 @media(max-height:560px){#menu{padding-top:14px;gap:10px}.sign{padding:12px 18px 9px}h1{font-size:34px}#menu p{display:none}.keys,#hint{display:none!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (max-width:560px){.row:has(.seg){display:block}.row .seg{margin:6px 0 0 -12px}}
+.note{grid-column:1/-1;color:var(--soft);font-size:15px}
 </style></head>
 <body data-mode="menu">
 <div id="load"><b>Twenty Below</b><i></i><span id="loadT">Warming up the engine</span></div>
@@ -70,7 +73,7 @@ kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2p
 <section id="paused" class="sheet" hidden><div class="card"><h2>Parked</h2><div class="stack"><button class="btn go" id="resume">Keep driving</button><button class="btn" id="restart">Restart this road</button><button class="btn" id="openSet2">Settings and controls</button><button class="btn" id="quit">Main menu</button></div></div></section>
 <section id="over" class="sheet" hidden><div class="card"><h2 id="overT"></h2><p id="overL"></p><div class="stack"><button class="btn go" id="again">Drive again</button><button class="btn" id="quit2">Main menu</button></div></div></section>
 <section id="settings" class="sheet" hidden><div class="card"><h2>Settings</h2>
-  <div class="row"><span>Graphics</span><div class="seg" id="setQ"><button data-v="auto">Auto</button><button data-v="high">High</button><button data-v="low">Low</button></div></div>
+  <div class="row"><span>Graphics</span><div class="seg" id="setQ"><button data-v="auto">Auto</button><button data-v="0">High</button><button data-v="1">Medium</button><button data-v="2">Low</button><button data-v="3">Lite</button></div><small id="qNote" class="note"></small></div>
   <div class="row"><span>Paint</span><div class="seg" id="setP"><button data-v="Red">Red</button><button data-v="Black">Black</button><button data-v="White">White</button><button data-v="Silver">Silver</button><button data-v="Blue">Blue</button></div></div>
   <div class="row"><span>Units</span><div class="seg" id="setU"><button data-v="false">mph</button><button data-v="true">km/h</button></div></div>
   <div class="row"><label for="rf">Field of view</label><output></output><input id="rf" type="range" min="50" max="80" data-o="fov" data-s="°"></div>
@@ -97,4 +100,5 @@ try {
   const hot = window.claude?.hot; if (hot?.ready) hot.ready(go); else await go(hot?.data);
 } catch (e) { console.error(e); say(/WebGL/i.test(e.message) ? 'This game needs WebGL, which this browser has turned off.' : 'The game could not start: ' + e.message); }
 </script>
+<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body></html>

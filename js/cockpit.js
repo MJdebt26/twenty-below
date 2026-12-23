@@ -3,14 +3,27 @@
 const F = 'Overpass, "Helvetica Neue", Arial, sans-serif', WHITE = '#f3f8ff', D2R = Math.PI / 180, { P: PITCH, F: FOC, CX0, CY0, EYE } = TB.shape;
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const tex = (c, srgb = true) => { const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.premultiplyAlpha = false; return t; };
-const image = (src, srgb) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const t = new THREE.Texture(i); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; ok(t); }; i.onerror = () => no(new Error('the interior image did not load')); i.src = src; });
+const image = (src, srgb, one) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const t = new THREE.Texture(i); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (one) t.format = THREE.RedFormat; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; ok(t); }; i.onerror = () => no(new Error('the interior image did not load')); i.src = src; });
 
 // everything below is placed in the dash photo's own pixels
 const CL = [590, 508, 615, 252], CK = 3.2, DIC = [811, 618, 173, 125], SCR = [1444.5, 498, 291, 155], LB = [1400, 690, 390, 160], LK = 4;
 const DIAL = { tach: [696, 672.5, 125], speed: [1096.7, 672, 125] }, SMALL = { oil: 764, temp: 854, fuel: 944, volt: 1034 };
 
 // ---------- light inside the cab: shared by every part ----------
-const LIB = `uniform sampler2D uDash,uDashA,uWheel,uWheelA,uClus,uDic,uScr,uLab,uMir,uEnv,uRel,uLe;uniform vec4 uRelR;uniform vec2 uRes,uTan,uSize,uPad;uniform mat3 uT2V;uniform vec3 uEyeT,uWC,uWN,uWU;uniform float uMask,uNd[6],uGlow;uniform vec3 uFill,uBounce,uKP[3],uKC[3],uPaint,uWarm;uniform vec4 uOT[2];
+const LIB = `#if LITE==0
+#define RELIEF 8
+#define LAMPS 3
+#elif LITE==1
+#define RELIEF 6
+#define LAMPS 3
+#elif LITE==2
+#define RELIEF 3
+#define LAMPS 2
+#else
+#define RELIEF 2
+#define LAMPS 1
+#endif
+uniform sampler2D uDash,uDashA,uWheel,uWheelA,uClus,uDic,uScr,uLab,uMir,uEnv,uRel,uLe;uniform vec4 uRelR;uniform vec2 uRes,uTan,uSize,uPad;uniform mat3 uT2V;uniform vec3 uEyeT,uWC,uWN,uWU;uniform float uMask,uNd[6],uGlow;uniform vec3 uFill,uBounce,uKP[3],uKC[3],uPaint,uWarm;uniform vec4 uOT[2];
 varying vec3 vP,vN;
 const vec3 HOME=vec3(${EYE[0]},${EYE[1]},${EYE[2]});const float CP=${Math.cos(PITCH).toFixed(6)},SP=${Math.sin(PITCH).toFixed(6)};
 vec3 toCam(vec3 v){return vec3(v.x,v.y*CP+v.z*SP,-v.y*SP+v.z*CP);}
@@ -30,7 +43,7 @@ vec3 env(vec3 R,float lod){vec3 amb=uAmb*.35+uFill*.004;vec3 c=uT2V*R;if(R.z<0.)
 float wheelSh(vec3 p,vec3 l,float size){float k=dot(uWN,l);if(abs(k)<.03)return 1.;float t=dot(uWC-p,uWN)/k;if(t<.012||t>1.2)return 1.;vec3 h=p+l*t-uWC;vec2 q=vec2(h.x,dot(h,uWU));float b=.005+t*size,r=length(q);float rim=smoothstep(.018+b,.018-b,abs(r-.1746))*min(1.,.018/b);float hub=smoothstep(b,-b,box(q+vec2(0.,.012),vec2(.066,.062),.03));float sp=smoothstep(.022+b,.022-b,abs(q.y-.014))*step(r,.17)*min(1.,.022/b);return 1.-max(max(rim,hub),sp)*smoothstep(.012,.04,t);}
 #ifdef ON_DASH
 // walk from the surface toward the light through the dash's own depth map
-float relief(vec3 p,vec3 l,float reach,float soft){vec3 a=toCam(p-HOME),d=toCam(l);float o=0.,j=.35+.65*ign(gl_FragCoord.xy);for(int i=0;i<8;i++){float t=(float(i)+j)/8.;t=reach*t*t+.004;vec3 q=a+d*t;if(q.z>-.1)break;vec2 x=(vec2(${CX0}.,${CY0}.)+${FOC}.*vec2(q.x,-q.y)/-q.z-uRelR.xy)/uRelR.zw;if(x.x<0.||x.y<0.||x.x>1.||x.y>1.)break;float k=textureLod(uRel,x,0.).b,e=-q.z-k;o=max(o,smoothstep(.0015,.006+t*soft,e)*smoothstep(.20,.10,e));}return 1.-o;}
+float relief(vec3 p,vec3 l,float reach,float soft){vec3 a=toCam(p-HOME),d=toCam(l);float o=0.,j=.35+.65*ign(gl_FragCoord.xy);for(int i=0;i<RELIEF;i++){float t=(float(i)+j)/float(RELIEF);t=reach*t*t+.004;vec3 q=a+d*t;if(q.z>-.1)break;vec2 x=(vec2(${CX0}.,${CY0}.)+${FOC}.*vec2(q.x,-q.y)/-q.z-uRelR.xy)/uRelR.zw;if(x.x<0.||x.y<0.||x.x>1.||x.y>1.)break;float k=textureLod(uRel,x,0.).b,e=-q.z-k;o=max(o,smoothstep(.0015,.006+t*soft,e)*smoothstep(.20,.10,e));}return 1.-o;}
 #else
 float relief(vec3 p,vec3 l,float reach,float soft){return 1.;}
 #endif
@@ -39,7 +52,7 @@ vec3 lights(vec3 P,vec3 N,vec3 V,float gloss,float shine,float ao,float wsh){
   vec3 F=normalize(vec3(-.06,1.80,-.18)-P);float fs=relief(P,F,.16,.22)*mix(1.,wheelSh(P,F,.22),wsh);vec3 c=uFill*(.42+1.35*max(dot(N,F),0.)*(.25+.75*fs))*ao;
   c+=uBounce*(1.25*max(dot(N,vec3(0.,.62,-.78))+.16,0.)*relief(P,normalize(vec3(0.,.34,-.94)),.12,.3)+.075)*ao;
   if(shine>0.)c+=uFill*shine*.55*pow(max(dot(N,normalize(F+V)),0.),gloss)*fs*ao;
-  for(int i=0;i<3;i++){if(uKC[i].r+uKC[i].b<=0.)continue;vec3 L=uKP[i]-P;float d2=dot(L,L);L*=inversesqrt(d2);float w=window(P,L);vec3 e=uKC[i]*w/(d2+3.)*LAMP;float nl=dot(N,L);if(w>.05&&e.r>.0004&&nl>-.18)e*=mix(1.,relief(P,L,.30,.08)*mix(1.,wheelSh(P,L,.05),wsh),smoothstep(-.18,.05,nl)*.95+.05);
+  for(int i=0;i<LAMPS;i++){if(uKC[i].r+uKC[i].b<=0.)continue;vec3 L=uKP[i]-P;float d2=dot(L,L);L*=inversesqrt(d2);float w=window(P,L);vec3 e=uKC[i]*w/(d2+3.)*LAMP;float nl=dot(N,L);if(w>.05&&e.r>.0004&&nl>-.18)e*=mix(1.,relief(P,L,.30,.08)*mix(1.,wheelSh(P,L,.05),wsh),smoothstep(-.18,.05,nl)*.95+.05);
     c+=e*(max(nl+.14,0.)*.95+.03)*mix(ao,1.,.35);if(shine>0.)c+=e*shine*pow(max(dot(N,normalize(L+V)),0.),gloss);}
   for(int i=0;i<2;i++){if(uOT[i].w<=.5)continue;vec3 L=uOT[i].xyz-P;float d2=dot(L,L);L*=inversesqrt(d2);float w=window(P,L);if(w>.05)w*=relief(P,L,.30,.08)*mix(1.,wheelSh(P,L,.05),wsh);c+=HCOL*uOT[i].w*w*(max(dot(N,L)+.24,0.)*.8+.04+(shine>0.?shine*pow(max(dot(N,normalize(L+V)),0.),gloss):0.))/(d2+8.)*ONC*mix(ao,1.,.35);}
   return c;}
@@ -80,15 +93,13 @@ void main(){vec2 px=toPx(vP);vec2 uv=(px+uPad)/uSize;uv.y=1.-uv.y;float back=ste
   vec2 c3=(px-vec2(${SCR[0]},${SCR[1]}.))/vec2(${SCR[2]}.,${SCR[3]}.);if(IN(c3))col=textureGrad(uScr,vec2(c3.x,1.-c3.y),pdx/vec2(${SCR[2]}.,${SCR[3]}.),pdy/vec2(${SCR[2]}.,${SCR[3]}.)).rgb*uGlow*.78+vec3(.0008,.0011,.0017)+env(reflect(-V,normalize(vec3(-.10+c3.x*.03,.14,.98))),1.6)*.060;
   vec2 c4=(px-vec2(${LB[0]}.,${LB[1]}.))/vec2(${LB[2]}.,${LB[3]}.);if(IN(c4)){vec4 t=textureGrad(uLab,vec2(c4.x,1.-c4.y),pdx/vec2(${LB[2]}.,${LB[3]}.),pdy/vec2(${LB[2]}.,${LB[3]}.));col+=t.rgb*t.a*uGlow*.70;}}
   gl_FragColor=vec4(col,A);}`;
-// pillar (SIDE 1), door (SIDE 2), door mirror (SIDE 3): the photo where it saw them, matching hide where it did not
+// pillar (SIDE 1), door (SIDE 2): the photo where it saw them, matching hide where it did not
 const SIDEF = `void main(){vec2 px=toPx(vP);bool ahead=toCam(vP-HOME).z<-.10;vec2 uv=(px+uPad)/uSize;uv.y=1.-uv.y;float da=texture2D(uDashA,uv).r,w=1.,A=1.;vec3 V=normalize(uEyeT-vP),N=normalize(gl_FrontFacing?vN:-vN);
   float Lp=px.y<0.?60.+.5*px.y:px.y<350.?60.+px.y*.443:215.+(px.y-350.)*.015;
 #if SIDE==1
   w=smoothstep(-250.,-170.,px.y)*smoothstep(566.,548.,px.y)*smoothstep(462.,446.,px.y+max(px.x-330.,0.)*.12);A=px.y>-240.&&px.y<446.&&px.x>Lp+90.?da:smoothstep(-1.5,1.5,px.x-Lp);
 #elif SIDE==2
   w=ahead?smoothstep(-110.,20.,px.x)*smoothstep(316.,296.,px.x)*smoothstep(872.,850.,px.y)*smoothstep(-4.,4.,px.y-(608.-.2465*px.x)):0.;
-#else
-  A=da*smoothstep(1.,-1.,px.x-Lp-4.)*step(px.y,585.);float gl=0.;if(da<.998&&px.x<130.&&px.x>-237.&&px.y>342.&&px.y<566.){gl=1.;A=1.;}
 #endif
   if(uMask>.5){if(A<.99)discard;gl_FragColor=vec4(0.);return;}A=edge(A);if(A<.01)discard;
   vec3 near=textureLod(uDash,(vec2(clamp(px.x,40.,280.),uSize.y-clamp(px.y,SIDE==1?40.:640.,SIDE==1?400.:840.)-uPad.y)+vec2(uPad.x,0.))/uSize,5.5).rgb;
@@ -103,11 +114,6 @@ const SIDEF = `void main(){vec2 px=toPx(vP);bool ahead=toCam(vP-HOME).z<-.10;vec
   float met=smoothstep(.16,.42,lum)*smoothstep(.62,.30,max(raw.r,max(raw.g,raw.b))-min(raw.r,min(raw.g,raw.b)));vec3 alb=open(mix(raw,vec3(lum)*vec3(1.01,1.,.98),.35+.40*met));
   vec3 Li=lights(vP,N,V,20.,smoothstep(.03,.25,lum)*.7,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),4.);
   vec3 col=alb*Li+alb*env(R,3.4)*met*3.*ao+env(R,4.8)*(.010+.10*fr)*(1.-met)*smoothstep(.006,.05,lum)*ao;
-#if SIDE==3
-  if(gl>.5){vec2 m=vec2((px.x+238.)/362.,1.-(px.y-330.)/240.);vec2 s=(uEyeT-HOME).xy*vec2(-.45,.3);vec3 r=texture2D(uMir,vec2(.42,.12)+clamp(vec2(1.-m.x,m.y)+s,0.,1.)*vec2(.56,.80)).rgb;float fn=texture2D(uNz,m*vec2(1.5,1.)).r;float ed=min(min(m.x,1.-m.x),min(m.y,1.-m.y));
-    r=r*vec3(.78,.87,.94)+uAmb*.35;r=mix(r,vec3(dot(r,vec3(.33)))*.6+uAmb,smoothstep(.07,.0,ed-fn*.05)*.55);col=mix(r,col,da);}
-  col+=alb*(uAmb*1.2+uBounce*.12);
-#endif
   gl_FragColor=vec4(col,A);}`;
 const WHEELF = `varying vec2 vU;uniform mat4 uLocal;void main(){vec2 wu=vU;float a=texture2D(uWheelA,wu).r;if(uMask>.5){if(a<.99)discard;gl_FragColor=vec4(0.);return;}float A=edge(a);if(A<.01)discard;
   vec3 w=texture2D(uWheel,wu).rgb;const vec3 lw=vec3(.33);vec2 wl=wu-.5;float r=length(wl),lum=dot(w,lw);float rim=smoothstep(.394,.408,r);vec3 V=normalize(uEyeT-vP);
@@ -136,14 +142,44 @@ const FACEF = `varying vec2 vU;void main(){vec2 m=vU*vec2(1.,-1.);float mw=.176;
   r=mix(vec3(.0014)+uFill*.004*(.6+c.y),r,win)+vec3(.0006,.0008,.001);h=mix(h,r,ga);
   for(int i=-1;i<=1;i++){vec2 bt=m-vec2(float(i)*.030,.0462);float bd=box(bt,vec2(.0105,.0036),.0032);h=mix(h,vec3(.003)+uFill*.006,smoothstep(aa,-aa,bd));h+=(i==0?vec3(.05,.12,.35):i==1?vec3(.5,.05,.03):vec3(.32,.36,.40))*uGlow*.5*smoothstep(aa,-aa,length(bt)-.0016);}
   gl_FragColor=vec4(h,a);}`;
-const SIDEGLASSF = `varying vec2 vU;void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}float ed=box(vU-.5,vec2(.5),.12);if(ed>0.)discard;vec3 r=texture2D(uMir,vec2(.02,.12)+vec2(1.-vU.x,vU.y)*vec2(.56,.80)).rgb*vec3(.78,.87,.94)+uAmb*.35;gl_FragColor=vec4(mix(r,uAmb,smoothstep(-.03,0.,ed)*.8),1.);}`;
+// light on things outside the glass: sky, the lit road ahead, street lamps, oncoming headlights
+const OUTSIDE = `vec3 outside(vec3 P,vec3 N,vec3 V,float gloss,float shine){vec3 c=uAmb*(1.5+.9*N.y)+uAur*.5*max(N.y,0.)+uBounce*(.85*max(dot(N,vec3(0.,.28,-.96))+.10,0.)+.10*max(-N.y,0.)+.05)+uFill*.16*(.35+.65*max(dot(N,V),0.));
+  for(int i=0;i<LAMPS;i++){if(uKC[i].r+uKC[i].b<=0.)continue;vec3 L=uKP[i]-P;float d2=dot(L,L);L*=inversesqrt(d2);vec3 e=uKC[i]/(d2+3.)*LAMP*.34;c+=e*(max(dot(N,L)+.08,0.)+shine*pow(max(dot(N,normalize(L+V)),0.),gloss));}
+  for(int i=0;i<2;i++){if(uOT[i].w<=.5)continue;vec3 L=uOT[i].xyz-P;float d2=dot(L,L);L*=inversesqrt(d2);c+=HCOL*uOT[i].w/(d2+8.)*ONC*(max(dot(N,L)+.10,0.)*.8+shine*pow(max(dot(N,normalize(L+V)),0.),gloss));}return c;}
+`;
+// door mirrors: grained black housing, dark recess, and glass that really reflects what is behind
+const SIDEMIRF = OUTSIDE + `varying vec2 vU;varying float vB;uniform vec3 uMN,uMC,uMX;uniform float uSg,uCv;uniform sampler2D uMk;
+vec3 road(vec3 r,float lod){vec2 u=.5+.5*vec2(-r.x,r.y+.035*r.z)/max(r.z,.05)/vec2(.60,.231);return min(textureLod(uMir,clamp(u,.004,.996),lod).rgb,vec3(9.));}
+void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP),N=normalize(gl_FrontFacing?vN:-vN);
+  if(vB>1.5){vec3 o=vP-uMC;vec3 n=normalize(uMN+uCv*(o-uMN*dot(o,uMN)));vec3 r=reflect(-V,n);vec3 c=road(r,0.);
+    // the truck's own flank fills the inner edge
+    float t=(uSg*.992-vP.x)/(abs(r.x)<1e-4?1e-4:r.x);vec3 q=vP+r*t;if(t>0.&&q.z>-.95&&q.z<3.02){float cab=step(q.z,1.16),top=mix(1.345,1.80-.10*smoothstep(.6,1.16,q.z),cab);if(q.y<top&&q.y>.46){vec3 back=road(vec3(-r.x,r.y,r.z),2.);
+        float glass=cab*step(1.375,q.y)*step(q.y,1.73)*step(.03,abs(q.z+.02));vec3 bn=normalize(vec3(uSg,(q.y>1.18?.30:q.y>.95?-.10:-.28),.10));vec3 b=uPaint*outside(q,bn,-r,60.,.3)*(.30+.45*smoothstep(.55,1.3,q.y))+back*(.05+.20*smoothstep(.3,.0,abs(r.x)));
+        b*=1.-.65*(smoothstep(.007,.002,abs(q.z+.02))+smoothstep(.007,.002,abs(q.z-1.16)))*step(q.y,1.37);b=mix(b,back*.42+uAmb*.2,glass);b=mix(b,vec3(.004)+back*.06,smoothstep(.60,.57,q.y));float h=box(vec2(q.z-.72,q.y-1.17),vec2(.10,.020),.016);b=mix(b,vec3(.10)*outside(q,vec3(uSg,.5,0.),-r,40.,1.)+back*.35,smoothstep(.004,-.004,h));c=b;}}
+    c*=vec3(.80,.88,.93);vec2 k=(vU-vec2(540.,190.))/vec2(520.,330.);vec4 m=texture2D(uMk,vec2(k.x,1.-k.y));c=mix(c,vec3(.018)+c*.25,m.a*.8);
+    float fn=texture2D(uNz,vU*.004).r;float ed=smoothstep(0.,1.,length((vU-vec2(805.,356.))/vec2(262.,172.))-.78+(fn-.5)*.35);c=mix(c,vec3(dot(c,vec3(.33)))*.7+uAmb*1.3,ed*.38);gl_FragColor=vec4(c+uAmb*.10,1.);return;}
+  float cr;vec3 h=hide(vP,N,34.,cr);float blk=step(.5,vB);N=normalize(N-h*.55*(1.-blk));
+  // the joint between the fixed arm and the folding part
+  float a=1e3,t;a=min(a,seg(vU,vec2(394.,280.),vec2(428.,312.),t));a=min(a,seg(vU,vec2(428.,312.),vec2(457.,414.),t));a=min(a,seg(vU,vec2(457.,414.),vec2(528.,418.),t));a=min(a,seg(vU,vec2(528.,418.),vec2(585.,436.),t));float seam=smoothstep(2.6,.8,a)*(1.-blk);
+  vec3 alb=mix(vec3(.0195,.0197,.0205)*(1.-cr*.25),vec3(.0042),blk);float n=texture2D(uNz,vP.xz*7.).r*.6+texture2D(uNz,vP.xz*29.).a*.4;float sn=(1.-blk)*smoothstep(.50,.62,n+N.y*.55-.38)*smoothstep(.35,.75,N.y)*step(vU.y,400.);alb=mix(alb,vec3(.62,.68,.76),sn);
+  float fr=pow(1.-max(dot(N,V),0.),4.);vec3 c=alb*outside(vP,N,V,mix(16.,50.,blk),1.4*(1.-sn))*(1.-.75*seam)+(uAmb*.5+uBounce*.10)*fr*.16*(1.-sn);gl_FragColor=vec4(c,1.);}`;
+// wipers: placed on the curved glass by the vertex shader, one angle for the whole arm
+const WIPV = `varying vec3 vP,vN;varying vec2 vU;varying float vB,vS;attribute float aBack;uniform float uPh,uLip;uniform vec2 uPiv;
+vec3 surf(vec2 g){float k=g.y/1.8,xw=.932-k*.385;float q=g.x/xw;return vec3(g.x,1.33+k,-(1.305-k*1.5-.135*(1.-.7*max(k,0.))*q*q));}
+void main(){float c=cos(uPh),s=sin(uPh);vec3 q=position;if(aBack>1.5)q.y+=uLip*.0032*(1.-min(q.z/.0062,1.));vec2 g=uPiv+vec2(q.x*c-q.y*s,q.x*s+q.y*c);vec3 S=surf(g),ex=normalize(surf(g+vec2(.004,0.))-S),n=normalize(cross(ex,surf(g+vec2(0.,.004))-S)),ey=cross(n,ex);
+  vP=S+n*q.z;vN=ex*(normal.x*c-normal.y*s)+ey*(normal.x*s+normal.y*c)+n*normal.z;vU=uv;vB=aBack;vS=q.y;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(vP,1.);}`;
+const WIPF = OUTSIDE + `varying vec2 vU;varying float vB,vS;void main(){vec3 V=normalize(uEyeT-vP),N=normalize(vN);float rub=step(1.5,vB),arm=step(vB,.5);
+  vec3 alb=mix(mix(vec3(.0105,.0106,.0112),vec3(.0175,.0178,.0188),arm),vec3(.0045),rub);
+  // rime where the blade never bends, thin and broken up
+  float n=texture2D(uNz,vec2(vU.x*5.,vS*22.)).r*.62+texture2D(uNz,vec2(vU.x*23.,vS*60.)).a*.38;float ice=(1.-rub)*smoothstep(.56,.80,n)*smoothstep(.75,.15,dot(N,V))*.30;alb=mix(alb,vec3(.20,.225,.26),ice);
+  float fr=pow(1.-abs(dot(N,V)),3.);vec3 c=alb*outside(vP,N,V,mix(26.,60.,arm),mix(1.1,2.6,arm)*(1.-rub)*(1.-ice))+(uBounce*.16+uAmb*.45)*fr*mix(.10,.20,arm)*(1.-rub*.6);gl_FragColor=vec4(c,1.);}`;
 // dotted border baked into the glass, and the dash faintly mirrored in it
 const PANEF = `varying vec3 vQ;void main(){if(uMask>.5)discard;float top=(1.7060-vP.y)*1.8,xw=(vP.x<0.?.918:.868)-(vP.y-1.33)*.385;float d=min(top,xw-abs(vP.x));if(d<-.03)discard;vec2 g=vec2(vP.x,(vP.y-1.33)*1.8)*170.;float dots=smoothstep(.04,-.04,length(fract(g)-.5)-.60*smoothstep(.036,.008,d));float a=max(dots*step(d,.036),smoothstep(.010,.006,d));
   vec3 add=vec3(0.);vec2 px=toPx(vP);if(px.y<430.&&px.x>280.){vec2 r=vec2((px.x-895.)*.86+895.,640.+(330.-px.y)*1.05);vec2 q=(r-vec2(${CL[0]}.,${CL[1]}.))/vec2(${CL[2]}.,${CL[3]}.);if(IN(q)){vec4 t=textureLod(uClus,vec2(q.x,1.-q.y),2.2);add+=t.rgb*t.a*.012;}
     vec2 k=(r-vec2(${DIC[0]}.,${DIC[1]}.))/vec2(${DIC[2]}.,${DIC[3]}.);if(IN(k))add+=textureLod(uDic,vec2(k.x,1.-k.y),2.5).rgb*.014;vec2 s=(vec2((px.x-1590.)*.86+1590.,575.+(330.-px.y)*1.05)-vec2(${SCR[0]},${SCR[1]}.))/vec2(${SCR[2]}.,${SCR[3]}.);if(IN(s))add+=textureLod(uScr,vec2(s.x,1.-s.y),2.5).rgb*.020;}
   gl_FragColor=vec4(vec3(.0011)*a+add*uGlow*(1.-a),a);}`;
 TB.makeCab = async function () {
-  const Q = window.PHOTO, [dash, dashA, wheel, wheelA] = await Promise.all([image(Q.dash, true), image(Q.dashA), image(Q.wheel, true), image(Q.wheelA)]); Q.dash = Q.dashA = Q.wheel = Q.wheelA = '';
+  const Q = window.PHOTO, [dash, dashA, wheel, wheelA] = await Promise.all([image(Q.dash, true), image(Q.dashA, false, 1), image(Q.wheel, true), image(Q.wheelA, false, 1)]); Q.dash = Q.dashA = Q.wheel = Q.wheelA = '';
   const root = new THREE.Group(), out = { root, eye: new THREE.Vector3(...EYE), pitch: PITCH, paint: new THREE.Vector3() };
 
   // ---------- gauge faces ----------
@@ -185,11 +221,13 @@ TB.makeCab = async function () {
   const aim = dashA.image, ac = canvas(aim.width, aim.height), ag = ac.getContext('2d', { willReadFrequently: true }); ag.drawImage(aim, 0, 0); const aStrip = ag.getImageData(0, Q.pad[1] + 380, aim.width, 90).data, edgeY = (x) => { const i = Math.round(x + Q.pad[0]); for (let y = 0; y < 90; y++) if (aStrip[(y * aim.width + i) * 4] > 127) return y + 380; return 440; }, sm = {}; const sil = (x) => { x = Math.min(x, 1765); return sm[x] ??= [-12, -8, -4, 0, 4, 8, 12].map((d) => edgeY(x + d)).sort((a, b) => a - b)[3]; };
   const D = H.dash(sil), WC = new THREE.Vector3(-.435, 1.239, -.550), TILT = .52, WS = .388;
   const U2 = out.uniforms = { ...TB.U, ...TB.cabU, uDash: { value: dash }, uDashA: { value: dashA }, uWheel: { value: wheel }, uWheelA: { value: wheelA }, uClus: { value: tex(cc) }, uDic: { value: dt }, uScr: { value: st }, uLab: { value: tex(lc) }, uMir: { value: null }, uEnv: { value: null }, uRel: { value: D.tex }, uRelR: { value: new THREE.Vector4(...H.REL) }, uLe: TB.hideU || (TB.hideU = { value: TB.hideTexture() }), uTan: V2(1, 1), uSize: V2(...Q.size), uPad: V2(...Q.pad), uT2V: { value: new THREE.Matrix3() }, uEyeT: S3(), uWC: { value: WC }, uWN: { value: new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)) }, uWU: { value: new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT)) }, uMask: { value: 0 }, uNd: { value: [0, 0, 0, 0, 0, 0] }, uGlow: { value: 1 }, uPaint: { value: out.paint }, uKP: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uKC: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uWarm: { value: new THREE.Vector3(.020, .030, .042) } };
+  // on computers short of memory the photos are kept at half size
+  if (TB.LEVELS[TB.R.level].tex < 1) for (const t of [dash, wheel]) { const i = t.image, c = canvas(i.width >> 1, i.height >> 1), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, c.width, c.height); t.image = c; }
   const inside = out.inside = new THREE.Scene(), cabin = out.cabin = new THREE.Group(); cabin.matrixAutoUpdate = false; inside.add(cabin); const ID = { value: new THREE.Matrix4() }, steerM = { value: new THREE.Matrix4() };
-  const make = (frag, o = {}) => { const { local, def, u, ...rest } = o; return new THREE.ShaderMaterial({ uniforms: { ...U2, uLocal: local || ID, ...u }, vertexShader: VS, fragmentShader: TB.COMMON + '#define LAMP 5.\n#define ONC 9.\n' + (def || '') + LIB + GRAIN + frag, side: THREE.DoubleSide, alphaToCoverage: true, ...rest }); };
+  const make = (frag, o = {}) => { const { local, def, u, vs, ...rest } = o; return new THREE.ShaderMaterial({ uniforms: { ...U2, uLocal: local || ID, ...u }, vertexShader: vs || VS, fragmentShader: TB.COMMON + '#define LAMP 5.\n#define ONC 9.\n' + (def || '') + LIB + GRAIN + frag, side: THREE.DoubleSide, alphaToCoverage: true, ...rest }); };
   const put = (geo, mat, matrix) => { const n = geo.attributes.position.count; for (const [k, s] of [['aAO', 1], ['aBack', 1], ['uv', 2]]) if (!geo.attributes[k]) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * s).fill(k === 'aAO' ? 1 : 0), s)); if (matrix) geo.applyMatrix4(matrix); const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; cabin.add(m); return m; };
   put(D.geo, make(DASHF, { def: '#define ON_DASH\n' })).name = 'dash';
-  [H.pillar, H.door, H.mirror].forEach((g, i) => { put(g(), make(SIDEF, { def: `#define SIDE ${i + 1}\n` })).name = ['pillar', 'door', 'mirrorL'][i]; });
+  [H.pillar, H.door].forEach((g, i) => { put(g(), make(SIDEF, { def: `#define SIDE ${i + 1}\n` })).name = ['pillar', 'door'][i]; });
   put(H.wheel(WS), make(WHEELF, { local: steerM })).name = 'wheel';
 
   // ---------- the modelled cab around it ----------
@@ -206,29 +244,26 @@ TB.makeCab = async function () {
   put(H.header(), shell([.025, .0243, .024], { r: 1, fab: 1, side: THREE.DoubleSide })).name = 'header';
   { const g = new THREE.TorusGeometry(.450 * WS, .0170, 18, 110); g.scale(1, 1, .86); g.translate(0, 0, -.003); put(g, shell([.0095, .0095, .0098], { r: .5, g: .5, local: steerM })).name = 'rimBack'; const h = new THREE.CylinderGeometry(.075, .045, .07, 40, 1); h.rotateX(Math.PI / 2); h.translate(0, -.006, -.066); put(h, shell([.007, .007, .007], { r: .8, local: steerM })).name = 'hubBack'; }
   { const g = new THREE.PlaneGeometry(.40, .13), u = g.attributes.uv, q = g.attributes.position; for (let i = 0; i < 4; i++) u.setXY(i, q.getX(i), q.getY(i)); const s = .60; g.scale(s, s, 1); put(g, make(FACEF), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-.12, -.30, .03, 'YXZ')).setPosition(-.112, 1.648, -.7225)).name = 'mirrorFace'; }
-  put(new THREE.PlaneGeometry(.196, .118), make(SIDEGLASSF, { alphaToCoverage: false }), new THREE.Matrix4().makeRotationY(-.218).setPosition(1.115, 1.478, -.9365)).name = 'mirrorR';
+  { // door mirrors: glass aimed so the driver sees straight back down each side
+    const mk = canvas(1024, 650), c = mk.getContext('2d'); c.scale(1024 / 520, 1024 / 520); c.translate(-540, -190); c.strokeStyle = c.fillStyle = '#000'; c.lineWidth = 2; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.roundRect(603, 220, 19, 15, 4); c.stroke(); for (const x of [608, 612.5, 617]) { c.beginPath(); c.moveTo(x, 238); c.bezierCurveTo(x - 2.5, 234, x + 2.5, 230, x, 226); c.stroke(); }
+    const mL = tex(mk), mk2 = canvas(1024, 650), d = mk2.getContext('2d'); d.drawImage(mk, 0, 0); d.scale(1024 / 520, 1024 / 520); d.translate(-540, -190); d.fillStyle = '#000'; d.textAlign = 'center'; d.font = `600 9.5px ${F}`; d.fillText('OBJECTS IN MIRROR ARE', 834, 494); d.fillText('CLOSER THAN THEY APPEAR', 834, 503.5);
+    for (const [sg, x, y, z, yaw, cv, tx, m] of [[-1, -.948, 1.316, -.985, .20, .36, -.165, mL], [1, .948, 1.316, -.965, -.28, .80, .235, tex(mk2)]]) { const M = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z), C = new THREE.Vector3(sg * .163, .099, -.0105).applyMatrix4(M), to = new THREE.Vector3(tx, -.030, 1).normalize(), n = to.sub(C.clone().sub(out.eye).normalize()).normalize();
+      put(H.sideMirror(sg), make(SIDEMIRF, { alphaToCoverage: false, u: { uMN: { value: n }, uMC: { value: C }, uMX: { value: new THREE.Vector3() }, uSg: { value: sg }, uCv: { value: cv }, uMk: { value: m } } }), M).name = sg < 0 ? 'mirrorL' : 'mirrorR'; } }
 
   // ---------- windshield surface and wipers, which live in the 3D scene ----------
   const surf = (x, Y) => { const h = 1.33 + Y / 1.80, k = h - 1.33, xw = .932 - k * .385; return new THREE.Vector3(x, h, -(1.305 - k * 1.5 - .135 * (1 - .35 * Math.max(0, k) / .5) * (x / xw) ** 2)); };
   { const nx = 28, ny = 24, pos = [], ix = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const Y = -.50 + 1.4 * j / ny, xw = 1.28 - (Y / 1.8) * .3, v = surf(-xw + 2 * xw * i / nx, Y); pos.push(v.x, v.y, v.z); if (i < nx && j < ny) { const a = j * (nx + 1) + i; ix.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1); } } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => [0, .832, -.555][i % 3]), 3)); q.setIndex(ix); out.glass = q; }
   { const p = put(out.glass.clone(), make(PANEF.replace('varying vec3 vQ;', ''), { alphaToCoverage: false, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })); p.renderOrder = 5; p.name = 'pane'; }
   // 22-inch blades on sprung arms: pivots at the foot of the glass, blades parked along it
-  const gn = new THREE.Vector3(0, .832, -.555), BLK = TB.cabMat({ c: [.011, .011, .012], r: .42, ext: 1 }), RUB = TB.cabMat({ c: [.004, .004, .0045], r: .75, ext: 0 }); BLK.uniforms.uExt.value = 0;
-  const loft = (secs) => { const p = [], ix = [], N = 8; secs.forEach(([r, w, z0, z1, off = 0], j) => { for (let i = 0; i < N; i++) { const a = (i + .5) / N * Math.PI * 2, c = Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** .6, s = Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** .6; p.push(r, off + c * w, (z0 + z1) / 2 + s * (z1 - z0) / 2); if (j) { const b = (i + 1) % N, q = (j - 1) * N; ix.push(q + i, q + N + i, q + b, q + b, q + N + i, q + N + b); } } }); const g = H.geo(p, ix); g.setAttribute('aAO', new THREE.BufferAttribute(new Float32Array(p.length / 3).fill(1), 1)); return g; };
-  const R0 = .140, R1 = .700, RM = .42, PIV = [[-.56, -.050], [.12, -.055]]; out.wiper = { PIV, R0, R1 };
-  const wipers = PIV.map((p, n) => { const g = new THREE.Group(); root.add(g); const beam = []; for (let i = 0; i <= 14; i++) { const t = i / 14, e = Math.sin(Math.PI * Math.min(1, Math.max(0, t))) ** .5; beam.push([R0 + (R1 - R0) * t, .0035 + .0060 * e, .010, .0125 + .0095 * e]); }
-    const rub = []; for (let i = 0; i <= 14; i++) rub.push([R0 + .004 + (R1 - R0 - .008) * i / 14, .0022, .0005, .0105]);
-    const parts = [[loft(beam), BLK], [loft(rub), RUB], [loft([[-.022, .010, .006, .020], [-.012, .019, .004, .030], [.014, .019, .004, .031], [.040, .014, .012, .031], [.075, .0115, .020, .032]]), BLK], [loft([[.070, .0105, .021, .031], [.16, .0092, .026, .034], [.30, .0072, .030, .037], [.385, .0058, .029, .035], [RM + .004, .0052, .024, .030]]), BLK], [loft([[RM - .032, .0100, .016, .026], [RM - .02, .0118, .014, .031], [RM + .02, .0118, .014, .031], [RM + .032, .0095, .016, .025]]), BLK]].map(([geo, mat]) => { const m = new THREE.Mesh(geo, mat); m.layers.set(1); m.frustumCulled = false; m.userData.rest = geo.attributes.position.array.slice(); g.add(m); return m; });
-    // snow packed along the arm
-    const sn = TB.rng(41 + n), sg = []; for (let i = 0; i <= 26; i++) { const t = i / 26; sg.push([.05 + .33 * t, .0035 + .0050 * sn() * Math.sin(Math.PI * t), .029 + .004 * t, .034 + .004 * t + .0065 * sn() * Math.sin(Math.PI * t), .002]); } const s = new THREE.Mesh(loft(sg), TB.cabMat({ c: [.55, .60, .68], r: .95, ext: 0 })); s.layers.set(1); s.frustumCulled = false; s.userData.rest = s.geometry.attributes.position.array.slice(); g.add(s); parts.push(s); return { p, parts, n }; });
-  // every point rides on the curved glass: r along the arm, s across it, z off the surface
-  const tn = new THREE.Vector3(); out.wipe = (ph) => { const q = ph * (1 - 0); for (const w of wipers) for (const m of w.parts) { const a = m.geometry.attributes.position, r = m.userData.rest, c = Math.cos(q), s = Math.sin(q); for (let i = 0; i < r.length; i += 3) { const x = w.p[0] + r[i] * c - r[i + 1] * s, y = w.p[1] + r[i] * s + r[i + 1] * c; tn.copy(surf(x, y)).addScaledVector(gn, r[i + 2]); a.array[i] = tn.x; a.array[i + 1] = tn.y; a.array[i + 2] = tn.z; } a.needsUpdate = true; if (!m.userData.n || Math.abs(m.userData.n - ph) > .12) { m.geometry.computeVertexNormals(); m.userData.n = ph || .001; } } }; out.wipe(.03);
+  const PIV = [[-.56, -.050], [.12, -.055]], ph = { value: .03 }, lip = { value: 0 }, wg = H.wiper(.140, .700, .42), wipers = PIV.map((p, i) => { const m = put(i ? wg.clone() : wg, make(WIPF, { vs: WIPV, alphaToCoverage: false, u: { uPh: ph, uLip: lip, uPiv: { value: new THREE.Vector2(...p) } } })); m.name = 'wiper' + i; return m; });
+  // the rubber trails behind the way the blade is going and flips over at each end
+  out.wipe = (a) => { const d = a - ph.value; if (Math.abs(d) > 1e-5) lip.value += (-Math.sign(d) - lip.value) * .35; ph.value = a; };
 
   // ---------- state that changes while driving ----------
   const e = new THREE.Euler(), m4 = new THREE.Matrix4(), tilt = new THREE.Matrix4().makeRotationX(-TILT).setPosition(WC);
   // rot: the head's turn inside the truck; pos: the eye, in the truck's own axes
   out.look = (cam, rot, pos) => { m4.makeRotationFromEuler(rot).invert(); U2.uT2V.value.setFromMatrix4(m4); const T = Math.tan(cam.fov * D2R / 2); U2.uTan.value.set(T * cam.aspect, T); U2.uEyeT.value.copy(pos); };
-  out.mask = (on) => { U2.uMask.value = on ? 1 : 0; for (const c of cabin.children) c.material.colorWrite = !on; };
+  out.mask = (on) => { U2.uMask.value = on ? 1 : 0; for (const w of wipers) w.visible = !on; for (const c of cabin.children) c.material.colorWrite = !on; };
   // only the few lamps near enough to light the cab are worth shading
   out.lamps = (pos, col) => { const o = pos.map((p, i) => [p.lengthSq(), i]).sort((a, b) => a[0] - b[0]); for (let k = 0; k < 3; k++) { const [d, i] = o[k]; U2.uKP.value[k].copy(pos[i]); U2.uKC.value[k].copy(col[i]).multiplyScalar(1 - TB.ss(500, 1100, d)); } };
   const rz = new THREE.Matrix4(); out.steer = (a) => { steerM.value.copy(tilt).multiply(rz.makeRotationZ(-a)); }; out.steer(0);

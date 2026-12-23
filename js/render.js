@@ -1,30 +1,45 @@
 // One frame: headlight shadows, mirror, main view, light shafts, fog, snow, windshield, bloom, grade.
 TB.Renderer = class {
   constructor(canvas) {
-    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!TB.debug }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.autoClear = false; r.info.autoReset = false;
+    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!TB.debug }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.autoClear = false; r.info.autoReset = false;
     if (TB.debug) { TB.errs = []; r.debug.onShaderError = (gl, p, v, f) => { for (const q of [v, f]) if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) { const l = gl.getShaderInfoLog(q), n = +(/0:(\d+)/.exec(l) || [])[1]; TB.errs.push(l.slice(0, 200) + ' >> ' + gl.getShaderSource(q).split('\n')[n - 1]?.slice(0, 200)); } }; }
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(50, 1, .04, 900); this.cam.layers.enable(1); this.cam.layers.enable(2); this.cam.matrixAutoUpdate = true;
     this.mcam = new THREE.PerspectiveCamera(26, 2.6, .05, 400); this.mcam.layers.enable(2); this.scam = new THREE.PerspectiveCamera(40, 2, .5, 140); this.scam.layers.set(3);
-    const U = TB.U, HF = THREE.HalfFloatType; U.uNz.value = TB.noiseTexture();
-    this.sh = new THREE.WebGLRenderTarget(1536, 768, { depthTexture: new THREE.DepthTexture(1536, 768, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); U.uHS.value = this.dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.dummy.needsUpdate = true;
-    this.mir = new THREE.WebGLRenderTarget(1152, 442, { type: HF, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.env = new THREE.WebGLRenderTarget(512, 256, { type: HF, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.fs = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.fs.frustumCulled = false; this.fsc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.fss = new THREE.Scene(); this.fss.add(this.fs);
+    const U = TB.U; U.uNz.value = TB.noiseTexture(); const gl = r.getContext(), di = gl.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(gl.getParameter(di ? di.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); this.level = 0;
+    // packed colour: same range as half floats in half the memory
+    this.CF = gl.getExtension('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType };
+    U.uHS.value = this.dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.dummy.needsUpdate = true;
+    this.fixed();
+    this.fs = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.fs.frustumCulled = false; this.fsc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.fss = new THREE.Scene(); this.fss.add(this.fs);
     const cam2 = { value: new THREE.Vector2(.04, 900) }, ip = { value: new THREE.Matrix4() }, cw = { value: new THREE.Matrix4() }, dep = { value: null }, res = this.res = { value: new THREE.Vector2(1, 1) }; this.full = { value: new THREE.Vector2(1, 1) }; this.common = { ip, cw, dep };
     const ray = { uDepth: dep, uIP: ip, uCW: cw, uCam: cam2 };
     this.vol = TB.volumePass(ray); this.fog = TB.fogPass({ ...ray, uSrc: { value: null }, uVol: { value: null }, uVR: { value: new THREE.Vector2() } }); this.copy = TB.copyPass({ uSrc: { value: null } }); this.sharp = TB.sharpPass({ uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 0 } });
     this.down = TB.downPass({ uSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } }); this.up = TB.upPass({ uSrc: { value: null }, uAdd: { value: null }, uPx: { value: new THREE.Vector2() }, uW: { value: 1 } });
     this.final = TB.finalPass({ uSrc: { value: null }, uBl: { value: null }, uRes: this.full, uExp: { value: 1.35 }, uCrash: { value: 0 }, uFade: { value: 1 }, uBlur: { value: 0 } });
     this.glassScene = new THREE.Scene(); this.glassScene.matrixWorldAutoUpdate = false; this.glass = TB.glassMat(); Object.assign(this.glass.uniforms, { uDepth: dep, uRes: res }); this.flakes = TB.flakeMat(); Object.assign(this.flakes.uniforms, { uDepth: dep, uRes: res });
-    this.flakeScene = new THREE.Scene(); const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const N = 14000, a = new Float32Array(N * 4), rnd = TB.rng(5); for (let i = 0; i < a.length; i++) a[i] = rnd(); g.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = N; const m = new THREE.Mesh(g, this.flakes); m.frustumCulled = false; this.flakeScene.add(m);
-    this.scene.add(this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), TB.skyMat())); this.sky.frustumCulled = false; this.sky.renderOrder = -10; this.scale = 1; this.rts = []; this.frame = 0;
+    this.flakeScene = new THREE.Scene(); const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const N = TB.LEVELS[0].snow, a = new Float32Array(N * 4), rnd = TB.rng(5); for (let i = 0; i < a.length; i++) a[i] = rnd(); g.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = N; const m = new THREE.Mesh(g, this.flakes); m.frustumCulled = false; this.flakeScene.add(m); this.snow = g;
+    this.scene.add(this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), TB.skyMat())); this.sky.frustumCulled = false; this.sky.renderOrder = 10; this.scale = 1; this.rts = []; this.frame = 0;
+  }
+  // targets whose size depends on the level alone
+  fixed() {
+    const Q = TB.LEVELS[this.level]; for (const t of [this.sh, this.mir, this.env]) { t?.depthTexture?.dispose(); t?.dispose(); }
+    this.sh = new THREE.WebGLRenderTarget(Q.sh, Q.sh / 2, { depthTexture: new THREE.DepthTexture(Q.sh, Q.sh / 2, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.mir = new THREE.WebGLRenderTarget(...Q.mir, { ...this.CF, samples: Q.mms, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.env = new THREE.WebGLRenderTarget(Q.tex < 1 ? 256 : 512, Q.tex < 1 ? 128 : 256, { ...this.CF, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.since = 9;
+  }
+  // switch level: every shader is rebuilt with shorter or longer loops, every buffer with a new size
+  setLevel(n) {
+    this.level = n; const Q = TB.LEVELS[n]; this.fixed(); this.W = this.FW = 0; this.snow.instanceCount = Q.snow; this.scale = Q.start;
+    const seen = new Set(), fix = (m) => { if (!m || seen.has(m) || !m.isShaderMaterial) return; seen.add(m); m.defines = { ...m.defines, LITE: n }; m.needsUpdate = true; };
+    for (const s of [this.scene, this.cab?.inside, this.glassScene, this.flakeScene]) s?.traverse((o) => fix(o.material)); for (const k in TB.shared || {}) fix(TB.shared[k]); for (const m of [this.vol, this.fog, this.copy, this.sharp, this.down, this.up, this.final]) fix(m);
   }
   setGlass(geo, root) { const m = new THREE.Mesh(geo, this.glass); m.frustumCulled = false; m.matrixAutoUpdate = false; this.glassMesh = m; this.glassRoot = root; this.glassScene.add(m); }
   setCab(cab) { this.cab = cab; const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.sharp); m.frustumCulled = false; m.renderOrder = -100; m.name = 'world'; this.back = m; cab.inside.add(m); }
   size(w, h, dpr) {
-    this.css = [w, h, dpr]; const W = Math.max(2, Math.round(w * dpr * this.scale)), H = Math.max(2, Math.round(h * dpr * this.scale)), FW = Math.max(2, Math.round(w * dpr)), FH = Math.max(2, Math.round(h * dpr)); if (this.W === W && this.H === H && this.FW === FW && this.FH === FH) return; this.W = W; this.H = H; if (this.FW !== FW || this.FH !== FH) { this.FW = FW; this.FH = FH; this.r.setPixelRatio(1); this.r.setSize(FW, FH, false); this.full.value.set(FW, FH); } this.rts.forEach((t) => { t.depthTexture?.dispose(); t.dispose(); });
-    const HF = THREE.HalfFloatType, mk = (w, h, o = {}) => { const t = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: HF, depthBuffer: false, ...o }); this.rts.push(t); return t; }; this.rts = [];
-    this.main = mk(W, H, { depthBuffer: true, samples: 4, depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType) }); this.a = mk(W, H); this.b = mk(W, H); this.c = mk(FW, FH, { depthBuffer: true, samples: FW * FH > 4.5e6 ? 2 : 4 }); this.v = mk(W >> 1, H >> 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const Q = TB.LEVELS[this.level]; dpr = Math.min(dpr, Q.dpr, Math.sqrt(Q.px / Math.max(1, w * h))); this.css = [w, h, dpr]; const W = Math.max(2, Math.round(w * dpr * this.scale)), H = Math.max(2, Math.round(h * dpr * this.scale)), FW = Math.max(2, Math.round(w * dpr)), FH = Math.max(2, Math.round(h * dpr)); if (this.W === W && this.H === H && this.FW === FW && this.FH === FH) return; this.W = W; this.H = H; if (this.FW !== FW || this.FH !== FH) { this.FW = FW; this.FH = FH; this.r.setPixelRatio(1); this.r.setSize(FW, FH, false); this.full.value.set(FW, FH); } this.rts.forEach((t) => { t.depthTexture?.dispose(); t.dispose(); });
+    const mk = (w, h, o = {}) => { const t = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { ...this.CF, depthBuffer: false, ...o }); this.rts.push(t); return t; }; this.rts = [];
+    this.main = mk(W, H, { depthBuffer: true, samples: Q.ms, depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType) }); this.a = mk(W, H); this.b = mk(W, H); this.c = mk(FW, FH, { depthBuffer: true, samples: Q.cms }); this.v = mk(Math.round(W / Q.vdiv), Math.round(H / Q.vdiv), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.bl = []; this.bu = []; for (let i = 1; i <= 6; i++) { this.bl.push(mk(FW >> i, FH >> i)); if (i < 6) this.bu.push(mk(FW >> i, FH >> i)); }
-    this.common.dep.value = this.main.depthTexture; this.res.value.set(W, H); this.fog.uniforms.uVR.value.set(2 / W, 2 / H);
+    this.common.dep.value = this.main.depthTexture; this.res.value.set(W, H); this.fog.uniforms.uVR.value.set(Q.vdiv / W, Q.vdiv / H);
   }
   pass(m, t) { this.fs.material = m; this.r.setRenderTarget(t); this.r.render(this.fss, this.fsc); }
   render() {
@@ -32,7 +47,7 @@ TB.Renderer = class {
     // headlight shadow
     U.uPass.value = 2; U.uHS.value = this.dummy; const s = this.scam; s.position.copy(U.uHP.value); s.up.copy(U.uHU.value); s.lookAt(s.position.clone().add(U.uHF.value)); s.updateMatrixWorld(); r.setRenderTarget(this.sh); r.setClearColor(0, 1); r.clear(); r.render(scene, s); U.uHM.value.multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse); U.uHS.value = this.sh.depthTexture;
     // mirror, every other frame
-    if (this.frame % 2 || this.frame < 4) { U.uPass.value = 1; const e = U.uEye.value.clone(), hi = U.uHI.value; U.uEye.value.copy(this.mcam.position); this.mcam.updateMatrixWorld(); r.setRenderTarget(this.mir); r.clear(); r.render(scene, this.mcam); U.uEye.value.copy(e); U.uHI.value = hi; }
+    if (++this.since >= TB.LEVELS[this.level].mev) { this.since = 0; U.uPass.value = 1; const e = U.uEye.value.clone(), hi = U.uHI.value; U.uEye.value.copy(this.mcam.position); this.mcam.updateMatrixWorld(); r.setRenderTarget(this.mir); r.clear(); r.render(scene, this.mcam); U.uEye.value.copy(e); U.uHI.value = hi; }
     U.uPass.value = 0; U.uEye.value.copy(cam.position); r.setRenderTarget(this.main); r.clear(); const cab = this.cab; if (cab) { cab.mask(true); this.back.visible = false; cab.cabin.matrixWorldNeedsUpdate = true; r.render(cab.inside, cam); cab.mask(false); this.back.visible = true; } r.render(scene, cam);
     this.common.ip.value.copy(cam.projectionMatrixInverse); this.common.cw.value.copy(cam.matrixWorld);
     this.pass(this.vol, this.v); this.fog.uniforms.uSrc.value = this.main.texture; this.fog.uniforms.uVol.value = this.v.texture; this.pass(this.fog, this.a);
