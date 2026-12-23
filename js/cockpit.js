@@ -164,15 +164,20 @@ void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP
   vec3 alb=mix(vec3(.0195,.0197,.0205)*(1.-cr*.25),vec3(.0042),blk);float n=texture2D(uNz,vP.xz*7.).r*.6+texture2D(uNz,vP.xz*29.).a*.4;float sn=(1.-blk)*smoothstep(.50,.62,n+N.y*.55-.38)*smoothstep(.35,.75,N.y)*step(vU.y,400.);alb=mix(alb,vec3(.62,.68,.76),sn);
   float fr=pow(1.-max(dot(N,V),0.),4.);vec3 c=alb*outside(vP,N,V,mix(16.,50.,blk),1.4*(1.-sn))*(1.-.75*seam)+(uAmb*.5+uBounce*.10)*fr*.16*(1.-sn);gl_FragColor=vec4(c,1.);}`;
 // wipers: placed on the curved glass by the vertex shader, one angle for the whole arm
-const WIPV = `varying vec3 vP,vN;varying vec2 vU;varying float vB,vS;attribute float aBack;uniform float uPh,uLip;uniform vec2 uPiv;
+const WIPV = `varying vec3 vP,vN;varying vec2 vU;varying float vB,vS;attribute float aBack;uniform float uPh,uLip,uFlex,uSpan,uN;uniform vec2 uPiv;
 vec3 surf(vec2 g){float k=g.y/1.8,xw=.932-k*.385;float q=g.x/xw;return vec3(g.x,1.33+k,-(1.305-k*1.5-.135*(1.-.7*max(k,0.))*q*q));}
-void main(){float c=cos(uPh),s=sin(uPh);vec3 q=position;if(aBack>1.5)q.y+=uLip*.0032*(1.-min(q.z/.0062,1.));vec2 g=uPiv+vec2(q.x*c-q.y*s,q.x*s+q.y*c);vec3 S=surf(g),ex=normalize(surf(g+vec2(.004,0.))-S),n=normalize(cross(ex,surf(g+vec2(0.,.004))-S)),ey=cross(n,ex);
+void main(){vec3 q=position;float far=q.x/.7,ph=uPh-uFlex*far*far-uSpan*(float(gl_InstanceID)/uN);float c=cos(ph),s=sin(ph);if(aBack>1.5)q.y+=uLip*.0032*(1.-min(q.z/.0062,1.));vec2 g=uPiv+vec2(q.x*c-q.y*s,q.x*s+q.y*c);vec3 S=surf(g),ex=normalize(surf(g+vec2(.004,0.))-S),n=normalize(cross(ex,surf(g+vec2(0.,.004))-S)),ey=cross(n,ex);
   vP=S+n*q.z;vN=ex*(normal.x*c-normal.y*s)+ey*(normal.x*s+normal.y*c)+n*normal.z;vU=uv;vB=aBack;vS=q.y;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(vP,1.);}`;
-const WIPF = OUTSIDE + `varying vec2 vU;varying float vB,vS;void main(){vec3 V=normalize(uEyeT-vP),N=normalize(vN);float rub=step(1.5,vB),arm=step(vB,.5);
-  vec3 alb=mix(mix(vec3(.0105,.0106,.0112),vec3(.0175,.0178,.0188),arm),vec3(.0045),rub);
+const WIPF = OUTSIDE + `varying vec2 vU;varying float vB,vS;uniform float uSolid;void main(){vec3 V=normalize(uEyeT-vP),N=normalize(vN);float rub=step(1.5,vB),arm=step(vB,.5);
+  vec3 alb=mix(mix(vec3(.0115,.0117,.0124),vec3(.0190,.0193,.0205),arm),vec3(.0050),rub);
   // rime where the blade never bends, thin and broken up
   float n=texture2D(uNz,vec2(vU.x*5.,vS*22.)).r*.62+texture2D(uNz,vec2(vU.x*23.,vS*60.)).a*.38;float ice=(1.-rub)*smoothstep(.56,.80,n)*smoothstep(.75,.15,dot(N,V))*.30;alb=mix(alb,vec3(.20,.225,.26),ice);
-  float fr=pow(1.-abs(dot(N,V)),3.);vec3 c=alb*outside(vP,N,V,mix(26.,60.,arm),mix(1.1,2.6,arm)*(1.-rub)*(1.-ice))+(uBounce*.16+uAmb*.45)*fr*mix(.10,.20,arm)*(1.-rub*.6);gl_FragColor=vec4(c,1.);}`;
+  float fr=pow(1.-abs(dot(N,V)),3.);vec3 c=alb*outside(vP,N,V,mix(26.,60.,arm),mix(1.1,2.6,arm)*(1.-rub)*(1.-ice))+(uBounce*.16+uAmb*.45)*fr*mix(.13,.24,arm)*(1.-rub*.6);
+  // meltwater on the plastic: broken highlights from the lit road ahead and the lamps
+  float wet=smoothstep(.42,.66,texture2D(uNz,vec2(vU.x*9.,vS*40.)).a);vec3 R=reflect(-V,N);c+=uBounce*(.035+.10*wet)*smoothstep(.15,.95,dot(R,vec3(0.,-.10,-.99)))*(1.-rub*.5)*(1.-ice);
+  // snow packed around the joint and the foot of the arm
+  float pk=smoothstep(.055,.0,abs(vU.x-.425))*.8+smoothstep(.09,.0,vU.x)*.9+smoothstep(.03,.0,.70-vU.x)*.5;float sn=(1.-rub)*smoothstep(.56,.84,n+pk*.24)*smoothstep(-.2,.6,N.y)*mix(.35,1.,step(.99,uSolid));c=mix(c,vec3(.50,.55,.62)*outside(vP,N,V,8.,0.)*.42,sn*.8);
+  gl_FragColor=vec4(c,uSolid);}`;
 // dotted border baked into the glass, and the dash faintly mirrored in it
 const PANEF = `varying vec3 vQ;void main(){if(uMask>.5)discard;float top=(1.7060-vP.y)*1.8,xw=(vP.x<0.?.918:.868)-(vP.y-1.33)*.385;float d=min(top,xw-abs(vP.x));if(d<-.03)discard;vec2 g=vec2(vP.x,(vP.y-1.33)*1.8)*170.;float dots=smoothstep(.04,-.04,length(fract(g)-.5)-.60*smoothstep(.036,.008,d));float a=max(dots*step(d,.036),smoothstep(.010,.006,d));
   vec3 add=vec3(0.);vec2 px=toPx(vP);if(px.y<430.&&px.x>280.){vec2 r=vec2((px.x-895.)*.86+895.,640.+(330.-px.y)*1.05);vec2 q=(r-vec2(${CL[0]}.,${CL[1]}.))/vec2(${CL[2]}.,${CL[3]}.);if(IN(q)){vec4 t=textureLod(uClus,vec2(q.x,1.-q.y),2.2);add+=t.rgb*t.a*.012;}
@@ -255,9 +260,10 @@ TB.makeCab = async function () {
   { const nx = 28, ny = 24, pos = [], ix = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const Y = -.50 + 1.4 * j / ny, xw = 1.28 - (Y / 1.8) * .3, v = surf(-xw + 2 * xw * i / nx, Y); pos.push(v.x, v.y, v.z); if (i < nx && j < ny) { const a = j * (nx + 1) + i; ix.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1); } } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => [0, .832, -.555][i % 3]), 3)); q.setIndex(ix); out.glass = q; }
   { const p = put(out.glass.clone(), make(PANEF.replace('varying vec3 vQ;', ''), { alphaToCoverage: false, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })); p.renderOrder = 5; p.name = 'pane'; }
   // 22-inch blades on sprung arms: pivots at the foot of the glass, blades parked along it
-  const PIV = [[-.56, -.050], [.12, -.055]], ph = { value: .03 }, lip = { value: 0 }, wg = H.wiper(.140, .700, .42), wipers = PIV.map((p, i) => { const m = put(i ? wg.clone() : wg, make(WIPF, { vs: WIPV, alphaToCoverage: false, u: { uPh: ph, uLip: lip, uPiv: { value: new THREE.Vector2(...p) } } })); m.name = 'wiper' + i; return m; });
+  const PIV = [[-.56, -.050], [.12, -.055]], ph = { value: .03 }, lip = { value: 0 }, flex = { value: 0 }, span = { value: 0 }, nb = { value: 1 }, solid = { value: 1 }, wg = new THREE.InstancedBufferGeometry().copy(H.wiper(.140, .700, .42)), wipers = PIV.map((p, i) => { const m = put(i ? wg.clone() : wg, make(WIPF, { vs: WIPV, alphaToCoverage: false, transparent: true, u: { uPh: ph, uLip: lip, uFlex: flex, uSpan: span, uN: nb, uSolid: solid, uPiv: { value: new THREE.Vector2(...p) } } })); m.name = 'wiper' + i; m.renderOrder = 1; m.geometry.instanceCount = 1; return m; });
   // the rubber trails behind the way the blade is going and flips over at each end
-  out.wipe = (a) => { const d = a - ph.value; if (Math.abs(d) > 1e-5) lip.value += (-Math.sign(d) - lip.value) * .35; ph.value = a; };
+  // At speed the arm bends back a little and smears across the frame, as it would on film: several faint copies along its path.
+  out.wipe = (a, dt = 1 / 60) => { const d = a - ph.value, om = dt > 0 ? Math.max(-6, Math.min(6, d / dt)) : 0; flex.value += (om * .0055 - flex.value) * Math.min(1, dt * 30); span.value = om * .0105; const N = Math.abs(span.value) > .003 ? (TB.R.level > 1 ? 5 : 8) : 1; nb.value = N; solid.value = N > 1 ? 1 - Math.pow(.03, 1 / (N * 1.7)) : 1; for (const w of wipers) { w.geometry.instanceCount = N; w.material.depthWrite = N === 1; } if (Math.abs(d) > 1e-5) lip.value += (-Math.sign(d) - lip.value) * .35; ph.value = a; };
 
   // ---------- state that changes while driving ----------
   const e = new THREE.Euler(), m4 = new THREE.Matrix4(), tilt = new THREE.Matrix4().makeRotationX(-TILT).setPosition(WC);

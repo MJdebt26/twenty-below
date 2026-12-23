@@ -328,6 +328,13 @@ const float PMAX=1.72;
 float since(vec2 g,vec2 piv){vec2 r=g-piv;float l=length(r);float ph=atan(r.y,r.x);if(l<.142||l>.698||ph<.03||ph>PMAX)return 1e3;
   float up=acos(clamp(1.-2.*(ph-.03)/(PMAX-.03),-1.,1.))/3.14159*uWipe.z*.5,dn=uWipe.z-up;float t=uWipe.x;  // time in this cycle, cycle length, sweep length
   if(t>dn)return t-dn;if(t>up)return t-up;return t+uWipe.y-dn;}
+// what the moving blade does to the glass around it: x slush carried in front, y fresh water behind, z the ridge left at the edge of the fan
+vec3 blade(vec2 g,vec2 piv){vec2 r=g-piv;float l=length(r),a=atan(r.y,r.x),n=texture2D(uNz,vec2(l*6.,piv.x+.3)).r,n2=texture2D(uNz,g*14.).a;vec3 o=vec3(0.);
+  float in1=smoothstep(.135,.155,l)*smoothstep(.705,.690,l);
+  if(uWipe.x<uWipe.z){float w=uWipe.x/uWipe.z*6.28318,p=.03+(PMAX-.03)*.5*(1.-cos(w)),s=sin(w),d=(a-p)*sign(s)*l;float k=min(1.,abs(s)*1.6)*in1*step(-.3,a);
+    float wd=(.007+.017*n*n)*(.4+.6*smoothstep(0.,.6,w>3.14159?w-3.14159:w));o.x=smoothstep(wd,wd*.35,d)*step(.0,d)*k*(.55+.45*n2);o.y=smoothstep(-.16,0.,d)*step(d,0.)*k;}
+  // crumbs of ice, thick in places and missing in others
+  float cr=smoothstep(.44,.62,texture2D(uNz,g*vec2(19.,23.)).a*.62+texture2D(uNz,g*4.+.2).r*.38);float rim=smoothstep(.013,.002,abs(l-.708)+(n2-.5)*.012)*step(.0,a)*step(a,PMAX+.02);float end=smoothstep(.011,.002,abs((a-PMAX-.012)*l)+(n2-.5)*.012)*in1;o.z=max(rim,end)*cr;return o;}
 vec3 drops(vec2 g,float sc,float seed,float clean,float life){vec2 q=g*sc,i=floor(q);vec3 o=vec3(0.);
   for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){vec2 c=i+vec2(x,y);float r1=h12(c+seed),r2=h12(c+seed+17.3),r3=h12(c+seed+41.7);if(r3>uWet)continue;
     float T=life*(.6+r1);float age=mod(uT+r2*T*7.,T);if(age>clean)continue;
@@ -352,6 +359,9 @@ void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz
     float film=exp(-cl*2.6)*step(cl,50.);float streak=texture2D(uNz,vec2(length(g-vec2(g.x<.05?-.56:.12,-.05))*9.,.3)).r;off+=vec2(n2-.5,n-.5)*film*.012*streak;
     c=texture2D(uSrc,uv+off*vec2(uRes.y/uRes.x,1.)).rgb;
     if(m>.02){c=c*(.80+.25*m)+base*.05;float hl=max(dot(normalize(vec3(d1.xy+d2.xy+d3.xy,.6)),normalize(vec3(-.3,.7,.6))),0.);c+=(uAmb*1.5+uBounce*.12)*pow(hl,12.)*.5;}
+    vec3 b1=blade(g,vec2(-.56,-.050)),b2=blade(g,vec2(.12,-.055));float slush=max(b1.x,b2.x),fresh=max(b1.y,b2.y);float ridge=max(b1.z,b2.z)*step(100.,cl);
+    if(fresh>.01){vec2 sm=vec2(n2-.5,texture2D(uNz,g*vec2(23.,31.)).r-.5)*fresh;c=mix(c,texture2D(uSrc,uv+sm*.022).rgb,.75);c+=(uBounce*.020+uAmb*.35)*fresh*fresh*smoothstep(.45,.7,streak);}
+    float ice=max(slush*.85,ridge*.75);if(ice>.01){float gr=texture2D(uNz,g*37.).a;vec3 thru=texture2D(uSrc,uv+(vec2(gr,n2)-.5)*.035).rgb;c=mix(c,thru*(.45+.35*gr)+(uBounce*.075+uAmb*1.5+uAur*.2)*(.35+gr),ice);}
     // haze and frost the blades never reach
     vec3 blur=vec3(0.);float un=step(900.,cl);float frost=smoothstep(.12,.0,edge-n*.10)+un*smoothstep(.52,.80,n*.6+n2*.4+.10)*.45;frost=clamp(frost,0.,1.);
     if(frost>.01){for(int i=0;i<8;i++){float a=float(i)*.785+ign(gl_FragCoord.xy)*6.28;blur+=texture2D(uSrc,uv+vec2(cos(a),sin(a))*(.008+.012*fract(float(i)*.37))).rgb;}blur/=8.;
