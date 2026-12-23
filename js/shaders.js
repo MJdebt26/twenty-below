@@ -1,0 +1,382 @@
+// Shared uniforms and GLSL. Every surface in the game is lit by the same few functions,
+// so headlights, street lamps, fog and snow all agree with each other.
+{
+const v3 = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
+const NL = 8;
+const U = {
+  uT: { value: 0 }, uPass: { value: 0 },            // uPass 0 main, 1 mirror (fog inline), 2 shadow
+  uHP: v3(), uHF: v3(0, 0, -1), uHR: v3(1, 0, 0), uHU: v3(0, 1, 0), uBeam: { value: 0 }, uHI: { value: 0 },
+  uHM: { value: new THREE.Matrix4() }, uHS: { value: null },
+  uLP: { value: Array.from({ length: NL }, () => new THREE.Vector4()) }, uLC: { value: Array.from({ length: NL }, () => new THREE.Vector3()) },
+  uOP: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uOF: { value: [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1)] },
+  uTP: v3(), uTF: v3(0, 0, 1), uTC: v3(), uAmb: v3(.02, .03, .05), uAur: v3(), uFog: { value: .01 }, uFogC: v3(.01, .014, .02),
+  uNz: { value: null }, uStorm: { value: .5 }, uWind: { value: new THREE.Vector2(2, 1) }, uEye: v3(),
+};
+const COMMON = /* glsl */`
+precision highp float;
+#define NL ${NL}
+uniform float uT,uPass,uBeam,uHI,uFog,uStorm; uniform vec3 uHP,uHF,uHR,uHU,uTP,uTF,uTC,uAmb,uAur,uFogC,uEye; uniform mat4 uHM;
+uniform sampler2D uHS,uNz; uniform vec4 uLP[NL]; uniform vec3 uLC[NL]; uniform vec4 uOP[2]; uniform vec3 uOF[2]; uniform vec2 uWind;
+const vec3 HCOL=vec3(1.,.965,.90);
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float h13(vec3 q){q=fract(q*.1031);q+=dot(q,q.zyx+31.32);return fract((q.x+q.y)*q.z);}
+float beamI(vec2 a){
+  float cut=.002+clamp(a.x*.22,0.,.030), c=smoothstep(cut+.016,cut-.014,a.y);
+  float hot=exp(-(a.x-.03)*(a.x-.03)/.05-(a.y+.034)*(a.y+.034)/.0016);
+  float wide=exp(-a.x*a.x/.62-(a.y+.062)*(a.y+.062)/.0075);
+  float foot=exp(-a.x*a.x/1.1)*smoothstep(-.75,-.08,a.y)*.045;
+  float low=(hot*1.15+wide*.34+foot)*c+.020*exp(-a.x*a.x/.45-a.y*a.y/.10);
+  float hi=.62*exp(-a.x*a.x/.05-a.y*a.y/.016)+.20*exp(-a.x*a.x/.40-a.y*a.y/.09);
+  return low+hi*uBeam;}
+float headI(vec3 P){vec3 r=P-uHP;float z=dot(r,uHF);if(z<.25)return 0.;
+  return beamI(vec2(dot(r,uHR),dot(r,uHU))/z)*uHI/(dot(r,r)+120.);}
+float shadowAt(vec3 P,float bias){vec4 c=uHM*vec4(P,1.);if(c.w<.3)return 1.;vec3 q=c.xyz/c.w*.5+.5;
+  if(any(lessThan(q.xy,vec2(0.)))||any(greaterThan(q.xy,vec2(1.))))return 1.;return step(q.z-bias/(c.w*c.w),texture2D(uHS,q.xy).r);}
+float shadowPCF(vec3 P){float a=ign(gl_FragCoord.xy)*6.283;vec4 c=uHM*vec4(P,1.);if(c.w<.3)return 1.;vec3 q=c.xyz/c.w*.5+.5;
+  if(any(lessThan(q.xy,vec2(0.)))||any(greaterThan(q.xy,vec2(1.))))return 1.;float s=0.,z=q.z-.02/(c.w*c.w);
+  for(int i=0;i<4;i++){float t=a+float(i)*1.5708;s+=step(z,texture2D(uHS,q.xy+vec2(cos(t),sin(t)*2.)*(.0006+.0005*float(i))).r);}return s*.25;}
+// oncoming headlights: a forward lobe with a soft top
+vec3 oncoming(vec3 P,vec3 N,float wrap){vec3 o=vec3(0.);for(int i=0;i<2;i++){if(uOP[i].w<=0.)continue;vec3 r=P-uOP[i].xyz;float d2=dot(r,r);r/=sqrt(d2+1e-4);
+  float l=pow(max(dot(r,uOF[i]),0.),14.);o+=l*uOP[i].w/(d2+10.)*max(mix(dot(N,-r),1.,wrap),0.)*vec3(1.,.93,.80);}return o;}
+// everything except the headlights, for a rough surface
+vec3 lampLight(vec3 P,vec3 N,float wrap){vec3 o=vec3(0.);
+  for(int i=0;i<NL;i++){vec3 r=uLP[i].xyz-P;float d2=dot(r,r),inv=inversesqrt(d2);vec3 l=r*inv;
+    float down=mix(1.,smoothstep(-.15,.55,l.y),step(.5,uLP[i].w));o+=uLC[i]*down*max(mix(dot(N,l),1.,wrap),0.)/(d2+3.);}
+  vec3 t=P-uTP;float td=dot(t,t);vec3 tn=t/sqrt(td+1e-4);o+=uTC*smoothstep(-.05,.6,dot(tn,uTF))*max(mix(dot(N,-tn),1.,wrap),0.)/(td+2.5);
+  return o+oncoming(P,N,wrap);}
+vec3 skyAmb(vec3 N){return mix(uAmb*.35,uAmb+uAur*.55,.5+.5*N.y);}
+// height fog, with halos round lamps solved in closed form
+float fogTau(float y0,float dy,float t){float H=16.;float k=dy/H;float e=abs(k*t)<1e-3?t:(1.-exp(-clamp(k*t,-6.,60.)))/k;return uFog*min(e,2600.)*exp(-max(y0,0.)/H*0.);}
+vec3 halos(vec3 o,vec3 d,float T){vec3 s=vec3(0.);
+  for(int i=0;i<NL;i++){vec3 L=uLP[i].xyz-o;float b=dot(L,d),h=sqrt(max(dot(L,L)-b*b,.015));float I=(atan((T-b)/h)+atan(b/h))/h;
+    s+=uLC[i]*I*exp(-uFog*max(b,0.)*.75);}
+  for(int i=0;i<2;i++){if(uOP[i].w<=0.)continue;vec3 L=uOP[i].xyz-o;float b=dot(L,d),h=sqrt(max(dot(L,L)-b*b,.02));float I=(atan((T-b)/h)+atan(b/h))/h;
+    float f=pow(max(dot(normalize(-L),uOF[i]),0.),5.);s+=vec3(1.,.93,.80)*uOP[i].w*I*(.02+.13*f)*exp(-uFog*max(b,0.)*.6);}
+  return s*uFog*.055;}
+vec3 inlineFog(vec3 c,vec3 P){if(uPass<.5||length(P-uEye)<2.6)return c;vec3 d=P-uEye;float T=length(d);d/=T;float k=exp(-fogTau(0.,d.y,T));
+  c=c*k+uFogC*(1.-k)+halos(uEye,d,T);
+  // spray hanging behind the truck, lit by the tail lamps
+  return c+uTC*.010*(1.-exp(-T*.10))*(.6+.8*texture2D(uNz,d.xy*1.5+uT*vec2(.11,-.23)).r)*smoothstep(.45,-.12,d.y);}
+`;
+const VCOMMON = COMMON.replace(/gl_FragCoord/g, 'vec4(0.)');
+const world = (o) => new THREE.ShaderMaterial({ ...o, uniforms: { ...U, ...(o.uniforms || {}) }, vertexShader: VCOMMON + o.vertexShader, fragmentShader: COMMON + o.fragmentShader });
+
+// ---------- tileable noise: r height, gb gradient, a second field ----------
+function noiseTexture() {
+  const N = 256, h = new Float32Array(N * N), h2 = new Float32Array(N * N), rnd = TB.rng(77);
+  const add = (dst, P, amp) => {
+    const g = Float32Array.from({ length: P * P }, rnd);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = x / N * P, v = y / N * P, i = u | 0, j = v | 0, a = u - i, b = v - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), I = (i + 1) % P, J = ((j + 1) % P) * P, j0 = j * P;
+      dst[y * N + x] += amp * ((g[j0 + i] * (1 - s) + g[j0 + I] * s) * (1 - t) + (g[J + i] * (1 - s) + g[J + I] * s) * t);
+    }
+  };
+  let a = .5; for (const p of [4, 8, 16, 32, 64, 128]) { add(h, p, a); a *= .56; }
+  a = .5; for (const p of [5, 11, 23, 47, 97]) { add(h2, p, a); a *= .5; }
+  const norm = (d) => { let lo = 1e9, hi = -1e9; for (const v of d) { lo = Math.min(lo, v); hi = Math.max(hi, v); } for (let i = 0; i < d.length; i++) d[i] = (d[i] - lo) / (hi - lo); };
+  norm(h); norm(h2);
+  const px = new Uint8Array(N * N * 4), q = (v) => Math.max(0, Math.min(255, v * 255));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, X = (d) => h[y * N + (x + d + N) % N], Y = (d) => h[((y + d + N) % N) * N + x];
+    px[i * 4] = q(h[i]); px[i * 4 + 1] = q(.5 + (X(1) - X(-1)) * 2.2); px[i * 4 + 2] = q(.5 + (Y(1) - Y(-1)) * 2.2); px[i * 4 + 3] = q(h2[i]);
+  }
+  const t = new THREE.DataTexture(px, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+}
+
+// ---------- tileable hide: r height, gb slope, a crease depth ----------
+function hideTexture() {
+  const N = 512, P = 34, rnd = TB.rng(1913), jx = Float32Array.from({ length: P * P }, rnd), jy = Float32Array.from({ length: P * P }, rnd), sz = Float32Array.from({ length: P * P }, rnd), h = new Float32Array(N * N), cr = new Float32Array(N * N);
+  const wob = (u, v, k) => Math.sin((u * 3 + v * 2 + k) * 6.2832) * .5 + Math.sin((u * 7 - v * 5 + k * 2.3) * 6.2832) * .3 + Math.sin((u * 11 + v * 13 + k * 1.7) * 6.2832) * .2;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u0 = x / N, v0 = y / N, u = u0 * P + wob(u0, v0, .1) * .55, v = v0 * P + wob(v0, u0, .6) * .55, i = Math.floor(u), j = Math.floor(v); let a = 9, b = 9, id = 0;
+    for (let q = -2; q <= 2; q++) for (let p = -2; p <= 2; p++) { const I = ((i + p) % P + P) % P, J = ((j + q) % P + P) % P, k = J * P + I, d = Math.hypot(i + p + .15 + jx[k] * .7 - u, j + q + .15 + jy[k] * .7 - v) - sz[k] * .22; if (d < a) { b = a; a = d; id = k; } else if (d < b) b = d; }
+    const e = Math.min(1, (b - a) / .42), dome = e * (2 - e); h[y * N + x] = dome * (.8 + .2 * sz[id]); cr[y * N + x] = 1 - Math.min(1, (b - a) / .24);
+  }
+  const px = new Uint8Array(N * N * 4), q = (v) => Math.max(0, Math.min(255, v * 255)), H = (x, y) => h[((y + N) % N) * N + (x + N) % N];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = (y * N + x) * 4; px[i] = q(h[y * N + x]); px[i + 1] = q(.5 + (H(x + 1, y) - H(x - 1, y)) * .9); px[i + 2] = q(.5 + (H(x, y + 1) - H(x, y - 1)) * .9); px[i + 3] = q(cr[y * N + x]); }
+  const t = new THREE.DataTexture(px, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 16; t.needsUpdate = true; return t;
+}
+
+// ---------- snow ground and road ----------
+const terrainMat = () => world({
+  vertexShader: `attribute vec3 aR; varying vec3 vP,vN,vR; void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;vN=normal;vR=aR;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader: `varying vec3 vP,vN,vR;
+void main(){
+  if(uPass>1.5){gl_FragColor=vec4(1.);return;}
+  vec2 q=vec2(vR.y,vR.x); float a=abs(vR.y); vec3 N=normalize(vN); float dist=length(vP-uEye);
+  vec4 n0=texture2D(uNz,q/12.),n1=texture2D(uNz,q/3.),n2=texture2D(uNz,q/.75+.37),nl=texture2D(uNz,q/48.);
+  // packed wheel tracks: two per lane, wandering a little
+  float wob=(texture2D(uNz,vec2(.21,vR.x/48.)).r-.5)*.55;
+  float t=min(min(abs(vR.y-wob-.98),abs(vR.y-wob-2.72)),min(abs(vR.y-wob+.98),abs(vR.y-wob+2.72)));
+  float onroad=smoothstep(4.35,3.7,a+(n1.r-.5)*.8);
+  float track=(1.-smoothstep(.16,.46,t+(n1.a-.5)*.25))*onroad;
+  float bare=smoothstep(.56,.70,nl.a+vR.z*.55-(1.-track)*.30+(n0.r-.5)*.35)*onroad;       // asphalt and ice showing through
+  float loose=(1.-track)*onroad;
+  vec2 g=(n0.gb-.5)*1.1*(1.-onroad*.6)+(n1.gb-.5)*(.9-.55*track)+(n2.gb-.5)*(.75-.35*track)*exp(-dist*.05);
+  // tread ribs pressed into the packed snow
+  float rib=sin(vR.x*62.8)*.10*track*exp(-dist*.12); g*=mix(1.,.30,bare); g.y+=rib*(1.-bare);
+  vec3 T=normalize(cross(vec3(0.,0.,1.),N)),B=cross(N,T);
+  N=normalize(N-(T*g.x+B*g.y)*.62);
+  vec3 V=normalize(uEye-vP);
+  float fine=n2.a*.10+n1.r*.12;
+  vec3 snow=mix(vec3(.70,.76,.84),vec3(.86,.89,.93),n0.r)-fine;
+  vec3 pack=vec3(.30,.33,.38)+n1.r*.16;snow=mix(snow,vec3(.60,.64,.70)+n1.r*.16,onroad*.8);
+  vec3 alb=mix(snow,pack,track*.9); alb=mix(alb,vec3(.045,.05,.058)+n2.r*.05,bare*.88);
+  alb*=mix(1.,.80,smoothstep(.62,.80,n0.a)*(1.-onroad));
+  float sh=shadowPCF(vP+N*.05); vec3 L=normalize(uHP-vP); float hI=headI(vP)*sh;
+  float ndl=max(dot(N,L),0.); float wrap=mix(.11,.04,bare);
+  vec3 dif=hI*HCOL*(ndl*(1.-wrap)+wrap*.55)*1.25+lampLight(vP,N,.10)+skyAmb(N);
+  vec3 c=alb*dif;
+  // ice shine: lamps smear toward the eye
+  float gl=mix(track*.30,1.,bare); float pw=mix(26.,140.,bare);
+  for(int i=0;i<NL;i++){vec3 r=uLP[i].xyz-vP;float d2=dot(r,r);vec3 H=normalize(normalize(r)+V);c+=uLC[i]*pow(max(dot(N,H),0.),pw)*gl*.55/(d2+3.)*(1.+pw*.05);}
+  for(int i=0;i<2;i++){if(uOP[i].w<=0.)continue;vec3 r=uOP[i].xyz-vP;float d2=dot(r,r);r=normalize(r);vec3 H=normalize(r+V);c+=vec3(1.,.93,.8)*uOP[i].w*pow(max(dot(-r,uOF[i]),0.),5.)*pow(max(dot(N,H),0.),pw)*(gl*.5+.05)*.30/(d2+10.);}
+  float fr=pow(1.-max(dot(N,V),0.),5.); c+=(uFogC+uAur*.4)*fr*gl*.55;
+  // crystals that glint in the beam
+  vec2 cell=floor(q*90.);float sp=h12(cell+floor(uEye.xz*3.)*.13);c+=step(.9965,sp)*hI*HCOL*(1.-bare)*(1.-track*.6)*1.7*exp(-dist*.09);
+  // wind dragging loose snow over the surface
+  vec2 dr=vec2(q.x/7.+uT*.55*sign(uWind.x),q.y/16.+uT*.10);float s1=texture2D(uNz,dr).r*texture2D(uNz,dr*2.3+.4).a;
+  float veil=smoothstep(.20,.46,s1)*(.25+.75*uStorm)*smoothstep(7.,3.,a);c=mix(c,vec3(.86,.9,.95)*(hI*HCOL*.17+lampLight(vP,vec3(0.,1.,0.),.5)*.9+uAmb*1.2),veil*.62);
+  gl_FragColor=vec4(inlineFog(c,vP),1.);
+}` });
+
+// ---------- foliage: needle cards with snow painted in ----------
+const foliageMat = (map, o = {}) => world({
+  side: THREE.DoubleSide, alphaToCoverage: true, uniforms: { map: { value: map }, uCut: { value: o.cut || .42 } },
+  vertexShader: `attribute vec4 aI; attribute float aO; varying vec2 vU; varying vec3 vP,vN; varying float vO,vSn; varying vec3 vTint;
+void main(){vU=uv;vO=aO;vec4 p=instanceMatrix*vec4(position,1.);vec3 n=normalize(mat3(instanceMatrix)*normal);
+  vec4 w=modelMatrix*p;float k=position.y*position.y;w.xz+=uWind*k*(.010+.010*sin(uT*1.3+w.x*.21+w.z*.17))*aI.w;w.xz+=vec2(sin(uT*3.1+position.x*9.+w.z),cos(uT*2.7+position.z*9.+w.x))*.02*(1.-aO*.4);
+  vP=w.xyz;vN=n;vSn=aI.y;vTint=vec3(.85+.3*aI.x,.92+.16*aI.x,.85+.2*aI.z);gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader: `uniform sampler2D map;uniform float uCut;varying vec2 vU;varying vec3 vP,vN;varying float vO,vSn;varying vec3 vTint;
+void main(){vec4 t=texture2D(map,vU);float al=t.a;if(uPass>1.5){if(al<uCut)discard;gl_FragColor=vec4(1.);return;}
+  float w=max(fwidth(al),.02);al=clamp((al-uCut)/w+.5,0.,1.);if(al<.06)discard;
+  vec3 N=normalize(vN),V=normalize(uEye-vP);
+  float snow=clamp(t.b*1.35-t.g*.35-.12,0.,1.);snow=mix(snow*.45,snow,vSn);
+  vec3 alb=mix(t.rgb*vTint*vec3(.62,.72,.60),vec3(.80,.85,.92),snow);
+  vec3 L=normalize(uHP-vP);float hI=headI(vP);float sh=hI>.0005?shadowAt(vP+L*.35,.6):1.;
+  float ndl=.38+.62*abs(dot(N,L));
+  vec3 dif=hI*HCOL*sh*ndl*.95+lampLight(vP,N,.45)*.85+skyAmb(N)*.8;
+  vec3 c=alb*dif*mix(.22,1.,vO);
+  gl_FragColor=vec4(inlineFog(c,vP),al);}` });
+
+// ---------- props: vertex colour, plus retroreflection and glow ----------
+const propMat = (o = {}) => world({
+  side: o.side || THREE.FrontSide, uniforms: { uBlink: { value: 1 }, map: { value: o.map || null } }, defines: { ...(o.map ? { MAPPED: 1 } : {}), USE_COL: 1 },
+  vertexShader: `attribute vec3 aC;attribute vec2 aE;varying vec3 vP,vN,vC;varying vec2 vE,vU;
+void main(){vec4 p=vec4(position,1.);vec3 n=normal;
+#ifdef USE_INSTANCING
+  p=instanceMatrix*p;n=mat3(instanceMatrix)*n;
+#endif
+  vec4 w=modelMatrix*p;vP=w.xyz;vN=normalize(mat3(modelMatrix)*n);vC=aC;vE=aE;vU=uv;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader: `uniform sampler2D map;uniform float uBlink;varying vec3 vP,vN,vC;varying vec2 vE,vU;
+void main(){if(uPass>1.5){gl_FragColor=vec4(1.);return;}
+  vec3 N=normalize(vN),V=normalize(uEye-vP);vec3 alb=vC;float retro=vE.x;
+#ifdef MAPPED
+  vec4 m=texture2D(map,vU);if(m.a<.5)discard;alb*=m.rgb;
+#endif
+  float n=texture2D(uNz,vP.xz*.21+vP.y*.13).r;float cap=smoothstep(.55,.85,N.y+(n-.5)*.5)*step(vE.x+vE.y,.01);alb=mix(alb,vec3(.8,.85,.92),cap);
+  vec3 L=normalize(uHP-vP);float hI=headI(vP);float sh=hI>.0005?shadowPCF(vP+N*.06+L*.12):1.;
+  vec3 c=alb*(hI*HCOL*sh*max(dot(N,L),0.)*1.1+lampLight(vP,N,.12)+skyAmb(N));
+  vec3 H=normalize(L+V);c+=hI*sh*pow(max(dot(N,H),0.),40.)*.12;
+  c+=alb*retro*hI*sh*smoothstep(.1,.6,dot(N,V))*5.;
+  c+=vC*max(vE.y,0.)*(vE.y>90.?uBlink:1.);
+  gl_FragColor=vec4(inlineFog(c,vP),1.);}` });
+
+// ---------- sky: stars and aurora ----------
+const skyMat = () => world({
+  side: THREE.BackSide, depthWrite: false,
+  vertexShader: `varying vec3 vD;void main(){vD=position;vec4 p=projectionMatrix*viewMatrix*vec4(uEye+position*600.,1.);gl_Position=p;}`,
+  fragmentShader: `varying vec3 vD;
+void main(){if(uPass>1.5){gl_FragColor=vec4(1.);return;}vec3 d=normalize(vD);float y=max(d.y,0.);float clear=clamp(length(uAur)*14.,0.,1.);
+  vec3 c=mix(vec3(.0035,.0055,.010),vec3(.0012,.0018,.0042),smoothstep(0.,.6,y));
+  vec3 q=d*170.;vec3 ip=floor(q);float s=h13(ip);vec3 f=fract(q)-.5;float st=step(.991,s)*smoothstep(.42,.05,length(f))*(.3+pow(fract(s*917.),5.)*3.);c+=st*vec3(.75,.86,1.)*.10*smoothstep(.02,.25,y);
+  vec3 au=vec3(0.);if(clear>.01&&d.y>.02){float j=ign(gl_FragCoord.xy);
+    for(int i=0;i<16;i++){float k=(float(i)+j)/16.;float h=1.+k*.85;vec2 p=d.xz/(d.y+.10)*h*.16;
+      vec2 wv=texture2D(uNz,p*.35+uT*.0025).ra-.5;p+=wv*.42;float r=texture2D(uNz,p*vec2(.42,.13)+vec2(uT*.0016,.3)).a;
+      float ridge=pow(1.-min(abs(r-.52)*6.5,1.),3.);float ray=.55+.9*texture2D(uNz,p*vec2(2.6,.5)+uT*.006).r;
+      vec3 col=mix(vec3(.10,1.,.42),vec3(.16,.55,.95),smoothstep(.15,.6,k));col=mix(col,vec3(.75,.15,.62),smoothstep(.55,1.,k));
+      au+=col*ridge*ray*exp(-k*2.6)*(k<.08?k*12.:1.);}
+    c+=au*.052*clear*smoothstep(.02,.20,d.y)*(1.-.3*y);}
+  gl_FragColor=vec4(uPass>.5?mix(uFogC*1.2,c,smoothstep(.0,.5,d.y)*clear):c,1.);}` });
+
+// ---------- falling snow, streaked by the truck's own speed ----------
+const flakeMat = () => world({
+  transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  uniforms: { uVel: v3(), uCenter: v3(), uTruck: { value: new THREE.Matrix4() }, uDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uAmount: { value: 1 }, uCam: { value: new THREE.Vector2(.04, 900) }, uDrift: v3() },
+  vertexShader: `attribute vec4 aS;uniform vec3 uVel,uCenter,uDrift;uniform mat4 uTruck;uniform float uAmount;uniform vec2 uRes;varying vec2 vQ;varying vec3 vL;varying float vZ,vA;
+void main(){vec3 B=vec3(36.,15.,36.);vec3 p=aS.xyz*B+uDrift*(.75+.5*aS.w);p+=vec3(sin(uT*1.1+aS.w*50.),0.,cos(uT*.9+aS.w*90.))*.35;
+  p=mod(p-uCenter+B*.5,B)-B*.5+uCenter;vec3 r=p-uCenter;float far=length(r.xz)/18.;
+  vec3 tp=(uTruck*vec4(p,1.)).xyz;bool in_=abs(tp.x)<1.02&&tp.y<2.02&&tp.y>.2&&tp.z>-1.45&&tp.z<3.;
+  vec4 c0=projectionMatrix*viewMatrix*vec4(p,1.),c1=projectionMatrix*viewMatrix*vec4(p-uVel*.020,1.);
+  vA=smoothstep(1.,.7,far)*step(aS.w,uAmount);vQ=position.xy;vZ=c0.w;
+  if(in_||c0.w<.7||c1.w<.5||vA<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec2 s0=c0.xy/c0.w,s1=c1.xy/c1.w;vec2 dir=(s1-s0)*uRes;float len=length(dir);dir=len>.001?dir/len:vec2(1.,0.);vec2 nr=vec2(-dir.y,dir.x);
+  float sz=(.0052+.0075*fract(aS.w*71.))*projectionMatrix[1][1]*uRes.y/c0.w;float w=max(sz,1.1);vA*=min(1.,sz*sz/(w*w)*1.6)*mix(1.,w*2./(len+w*2.),.62);
+  vec2 off=dir*(position.x*.5+.5)*len+dir*position.x*w+nr*position.y*w;gl_Position=vec4((s0+off/uRes*1.)*c0.w,c0.z,c0.w);
+  vL=(headI(p)*HCOL*.75+lampLight(p,vec3(0.,1.,0.),1.)*.8+uAmb*.6);}`,
+  fragmentShader: `uniform sampler2D uDepth;uniform vec2 uRes,uCam;varying vec2 vQ;varying vec3 vL;varying float vZ,vA;
+void main(){float z=texture2D(uDepth,gl_FragCoord.xy/uRes).r;float d=uCam.x*uCam.y/(uCam.y-z*(uCam.y-uCam.x));if(d<vZ)discard;
+  float a=smoothstep(1.,.15,length(vQ))*vA;gl_FragColor=vec4(vL*a,a*.55);}` });
+
+// ---------- cab: lit in the truck's own space ----------
+const cabMat = (p) => world({
+  side: p.side || THREE.FrontSide,
+  uniforms: { ...TB.cabU, uLocal: { value: p.local || new THREE.Matrix4() }, uC: { value: new THREE.Vector3(...p.c) }, uM: { value: p.m || 0 }, uR: { value: p.r ?? .6 }, uE: { value: new THREE.Vector3(...(p.e || [0, 0, 0])) }, uGrain: { value: p.grain || 0 }, uExt: { value: p.ext || 0 }, uCoat: { value: p.coat || 0 }, uBrush: { value: p.brush || 0 }, uHide: { value: p.hide || 26 }, uLe: TB.hideU || (TB.hideU = { value: hideTexture() }) },
+  vertexShader: `attribute float aAO;varying vec3 vP,vN,vW,vQ,vM;varying float vO;uniform mat4 uLocal;void main(){vQ=position;vM=normal;vP=(uLocal*vec4(position,1.)).xyz;vN=mat3(uLocal)*normal;vO=aAO;
+  vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader: `uniform vec3 uC,uE;uniform float uM,uR,uGrain,uExt,uCoat,uBrush,uHide;uniform sampler2D uLe;uniform mat4 uLocal;varying vec3 vQ,vM;
+uniform vec3 uLT[NL];uniform vec3 uCamT;uniform vec3 uGauge,uScreen,uBounce,uFill;uniform vec4 uOT[2];uniform mat3 uT2W;varying vec3 vP,vN,vW;varying float vO;
+float soft(float v,float a,float b,float s){return smoothstep(a-s,a+s,v)*smoothstep(b+s,b-s,v);}
+// does a ray from p toward l leave through a window?
+float openTo(vec3 p,vec3 l,float s){float o=0.;
+  vec3 wn=vec3(0.,.832,-.555);float k=dot(wn,l);if(k>.02){float t=dot(vec3(0.,1.33,-1.265)-p,wn)/k;if(t>-.02){vec3 h=p+l*t;o=soft(h.y,1.36,1.775,s)*soft(h.x,-.765+(h.y-1.33)*.26,.765-(h.y-1.33)*.26,s);}}
+  if(abs(l.x)>.05){float sg=sign(l.x);float t=(sg*.86-p.x)/l.x;if(t>0.){vec3 h=p+l*t;float f=-h.z;float w=soft(h.y,1.365,1.765,s)*(soft(f,.05,1.03-(h.y-1.352)*1.54,s)+soft(f,-.88+(h.y-1.352)*.25,-.05,s));o=max(o,w);}}
+  if(l.z>.05){float t=(1.10-p.z)/l.z;vec3 h=p+l*t;o=max(o,soft(h.y,1.40,1.755,s)*soft(h.x,-.66,.66,s)*.6);}
+  return o;}
+vec3 envIn(vec3 r,float rough){  // what a shiny cab part sees
+  float s=mix(.04,.35,rough);float o=openTo(vP,r,s);vec3 rw=uT2W*r;
+  vec3 outc=mix(uBounce*.55,uFogC*1.3+uAur*.5,smoothstep(-.10,.10,rw.y));
+  vec3 inn=vec3(.0030,.0036,.0046)+uAmb*.30+uBounce*.10+uGauge*.06*smoothstep(.4,1.,-r.z)*smoothstep(.6,-.4,abs(r.x))+uScreen*.05*smoothstep(.2,1.,-r.z)+uFill*(.004+.052*smoothstep(-.15,.85,r.y+r.z*.25));
+  return mix(inn,outc,o);}
+// soft shadow of the steering wheel: rim and hub, seen from a light
+float wheelSh(vec3 p,vec3 l,float dist,float size){const vec3 C=vec3(-.42,1.155,-.60),n=vec3(0.,.3746,.9272),up=vec3(0.,.9272,-.3746);float k=dot(n,l);if(abs(k)<.02)return 1.;float t=dot(C-p,n)/k;if(t<.028||t>dist)return 1.;
+  vec3 h=p+l*t-C;vec2 q=vec2(h.x,dot(h,up));float b=.004+t*size,r=length(q);float rim=smoothstep(.017+b,.017-b,abs(r-.1925))*min(1.,.017/b);vec2 e=abs(q+vec2(0.,.036))-vec2(.066,.060);float hub=length(max(e,0.))+min(max(e.x,e.y),0.)-.030;float sp=smoothstep(.020+b,.020-b,abs(q.y-.012))*step(r,.19)*min(1.,.02/b);
+  return 1.-max(max(rim,smoothstep(b,-b,hub)),sp)*smoothstep(.028,.05,t);}
+float D(float nh,float a){float a2=a*a;float d=nh*nh*(a2-1.)+1.;return a2/(3.1416*d*d);}
+void main(){if(uPass>1.5){gl_FragColor=vec4(1.);return;}
+  vec3 N=normalize(vN);vec3 V=normalize(uCamT-vP);
+  float ao=vO;float rough=uR;vec3 alb=uC;float metal=uM;
+  // hide and brushing are fixed to the part itself, so they turn with the wheel
+  if(uGrain>0.){vec3 m=normalize(vM),w=pow(abs(m),vec3(5.));w/=w.x+w.y+w.z;vec3 q=vQ*uHide;
+    vec4 gx=texture2D(uLe,q.zy),gy=texture2D(uLe,q.xz),gz=texture2D(uLe,q.xy);vec2 sx=gx.gb-.502,sy=gy.gb-.502,sz=gz.gb-.502;
+    vec3 gr=vec3(0.,sx.y,sx.x)*w.x+vec3(sy.x,0.,sy.y)*w.y+vec3(sz.x,sz.y,0.)*w.z;float cr=gx.a*w.x+gy.a*w.y+gz.a*w.z;
+    vec4 mc=texture2D(uNz,w.x>.5?vQ.zy*3.1:(w.y>.5?vQ.xz*3.1:vQ.xy*3.1));float wear=mc.r-.5;
+    gr*=uGrain*(1.5+wear);gr+=vec3(mc.g-.5,mc.b-.5,mc.r-.5)*.05*uGrain;N=normalize(N-mat3(uLocal)*(gr-m*dot(gr,m)));
+    ao*=1.-cr*.34*min(uGrain*1.4,1.);rough=clamp(rough+cr*.22+wear*.16,.12,1.);alb*=1.+wear*.22;}
+  if(uBrush>0.){float b=texture2D(uNz,vec2((vQ.x+vQ.z*.2)*1.3,(vQ.y+vQ.z)*30.)).r-.5;N=normalize(N+mat3(uLocal)*vec3(0.,b*.07,b*.04)*uBrush);rough=clamp(rough+b*.18,.12,1.);}
+  float sn=0.;
+  if(uExt>.5){float n=texture2D(uNz,vP.xz*.9).r*.6+texture2D(uNz,vP.xz*5.).r*.4;float keep=smoothstep(-1.75,-1.15,vP.z);sn=smoothstep(.62-keep*.16,.74-keep*.12,n+N.y*.12-.12+(1.-ao)*.35)*smoothstep(.5,.9,N.y);alb=mix(alb,vec3(.8,.85,.92),sn);rough=mix(rough,.9,sn);metal*=1.-sn;}
+  if(uExt<.5)ao*=mix(ao,1.,.45);
+  vec3 F0=mix(vec3(.04),alb,metal),dif=alb*(1.-metal);vec3 c=vec3(0.);float a=max(rough*rough,.02);
+  vec3 R=reflect(-V,N);float nv=max(dot(N,V),.02);
+  for(int i=0;i<NL;i++){vec3 L=uLT[i]-vP;float d2=dot(L,L);L*=inversesqrt(d2);float nl=dot(N,L);if(nl<=0.)continue;
+    float o=uExt>.5?1.:openTo(vP+N*.01,L,.022);if(o<=0.)continue;vec3 H=normalize(L+V);
+    vec3 e=uLC[i]*o*nl/(d2+3.)*1.6;c+=e*(dif+F0*min(D(max(dot(N,H),0.),max(a,.05)),40.)*.25*(1.+4.*pow(1.-nv,4.)))*mix(1.,ao,.6);}
+  for(int i=0;i<2;i++){if(uOT[i].w<=0.)continue;vec3 L=uOT[i].xyz-vP;float d2=dot(L,L);L*=inversesqrt(d2);float nl=dot(N,L);if(nl<=0.)continue;float o=uExt>.5?1.:openTo(vP+N*.01,L,.03);
+    vec3 H=normalize(L+V);c+=vec3(1.,.93,.8)*uOT[i].w*o*nl/(d2+10.)*(dif+F0*min(D(max(dot(N,H),0.),max(a,.06)),30.)*.25)*mix(1.,ao,.6);}
+  if(uExt<.5){
+    // instrument glow
+    vec3 L=vec3(-.42,1.17,-.83)-vP;float d2=dot(L,L);vec3 l=L*inversesqrt(d2);float e=max(dot(N,l),0.)*smoothstep(.12,.7,-l.z)/(d2+.03);vec3 H=normalize(l+V);
+    c+=uGauge*e*(dif+F0*min(D(max(dot(N,H),0.),max(a,.12)),12.)*.25)*ao;
+    L=vec3(.045,1.145,-.815)-vP;d2=dot(L,L);l=L*inversesqrt(d2);e=max(dot(N,l),0.)*smoothstep(.10,.7,-l.z)/(d2+.03);H=normalize(l+V);
+    c+=uScreen*e*(dif+F0*min(D(max(dot(N,H),0.),max(a,.12)),12.)*.25)*ao;
+    // glow of the lit road coming back in through the glass
+    vec3 b1=normalize(vec3(0.,-.05,-1.));float of=openTo(vP+N*.02,normalize(vec3(0.,.12,-1.)),.18);c+=dif*uBounce*(max(dot(N,b1)*.7+.3,0.))*(.10+.9*of)*ao*.85;
+    float up=openTo(vP+N*.02,normalize(vec3(-.1,.62,-.8)),.25);c+=dif*((uAmb+uAur*.9)*(.35*up*max(N.y*.6+.4,0.)+.16)*1.6+uBounce*.10*(.6+.4*N.z))*ao;
+    float os=openTo(vP+N*.02,normalize(vec3(-1.,.22,-.12)),.2);c+=dif*(uAmb+uAur*.6)*os*max(-N.x*.6+.4,0.)*ao;
+    // soft light from the roof console
+    vec3 fl=vec3(0.,1.80,-.30)-vP;float fd=dot(fl,fl);fl*=inversesqrt(fd);vec3 fh=normalize(fl+V);float ws=wheelSh(vP,fl,sqrt(fd),.16);c+=uFill*((max(dot(N,fl),0.)*.98*ws+.11*(.45+.55*ws))*dif+ws*F0*min(D(max(dot(N,fh),0.),max(a,.09)),14.)*.42*max(dot(N,fl),0.))/(fd+.35)*ao;
+    float fr=pow(1.-nv,5.);vec3 F=F0+(max(vec3(1.-rough),F0)-F0)*fr;c+=envIn(R,rough)*F*mix(ao,1.,metal*.3)*(1.-rough*.55);
+  }else{
+    vec3 Nw=uT2W*N,Rw=uT2W*R;c+=dif*(skyAmb(Nw)*2.2+uBounce*.06*max(-Nw.y*.5+.5,0.))*ao;
+    float fr=pow(1.-nv,5.);float F=(.04+.96*fr)*(1.-sn);vec3 env=mix(uFogC*1.4,uFogC+uAur*1.6,smoothstep(.0,.5,Rw.y));env+=uBounce*.30*smoothstep(.10,-.06,abs(Rw.y-.01));
+    c+=env*(F*max(uCoat,1.-rough)+F0*metal*(1.-rough)*(1.-sn));
+    for(int i=0;i<NL;i++){vec3 L=uLT[i]-vP;float d2=dot(L,L);L*=inversesqrt(d2);vec3 H=normalize(L+V);c+=uLC[i]*uCoat*(1.-sn)*min(D(max(dot(N,H),0.),.05),60.)*.012/(d2+3.)*max(dot(N,L),0.);}
+  }
+  c+=uE;gl_FragColor=vec4(inlineFog(c,vW),1.);}` });
+TB.cabU = { uLT: { value: Array.from({ length: NL }, () => new THREE.Vector3()) }, uOT: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCamT: v3(), uGauge: v3(.010, .020, .028), uScreen: v3(.006, .012, .02), uBounce: v3(.02, .02, .02), uFill: v3(), uT2W: { value: new THREE.Matrix3() } };
+
+// ---------- windshield: melt drops, wiper sweep, frost ----------
+const glassMat = () => world({
+  depthTest: false, depthWrite: false,
+  uniforms: { ...TB.cabU, uSrc: { value: null }, uDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uCam: { value: new THREE.Vector2(.04, 900) }, uWipe: { value: new THREE.Vector3(9, 9, 1.3) }, uWet: { value: .6 }, uCrack: { value: 0 }, uHit: { value: new THREE.Vector2(0, .4) }, uSpeed: { value: 0 } },
+  vertexShader: `varying vec3 vP,vN;varying float vZ;void main(){vP=position;vN=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);vZ=gl_Position.w;}`,
+  fragmentShader: `uniform sampler2D uSrc,uDepth;uniform vec2 uRes,uCam,uHit;uniform vec3 uWipe,uCamT;uniform float uWet,uCrack,uSpeed;uniform vec3 uBounce;varying vec3 vP,vN;varying float vZ;
+const float PMAX=1.72;
+float since(vec2 g,vec2 piv){vec2 r=g-piv;float l=length(r);float ph=atan(r.y,r.x);if(l<.142||l>.698||ph<.03||ph>PMAX)return 1e3;
+  float up=acos(clamp(1.-2.*(ph-.03)/(PMAX-.03),-1.,1.))/3.14159*uWipe.z*.5,dn=uWipe.z-up;float t=uWipe.x;  // time in this cycle, cycle length, sweep length
+  if(t>dn)return t-dn;if(t>up)return t-up;return t+uWipe.y-dn;}
+vec3 drops(vec2 g,float sc,float seed,float clean,float life){vec2 q=g*sc,i=floor(q);vec3 o=vec3(0.);
+  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){vec2 c=i+vec2(x,y);float r1=h12(c+seed),r2=h12(c+seed+17.3),r3=h12(c+seed+41.7);if(r3>uWet)continue;
+    float T=life*(.6+r1);float age=mod(uT+r2*T*7.,T);if(age>clean)continue;
+    vec2 p=c+.5+(vec2(r1,r2)-.5)*.75;float grow=smoothstep(0.,.10,age)*smoothstep(T,T*.8,age);float R=(.10+.24*r1*r1)*(.5+.5*grow)*grow;
+    vec2 d=q-p;d.y*=.82;d+=(.5-vec2(h12(c+3.1),h12(c+9.4)))*.10*sin(atan(d.y,d.x)*3.+r1*6.);float l=length(d);if(l<R){float k=l/R;o=vec3(d/R*k,1.-k*k*k);}}return o;}
+void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz=uCam.x*uCam.y/(uCam.y-z*(uCam.y-uCam.x));
+  if(dz<vZ-.012)discard;
+  vec3 base=texture2D(uSrc,uv).rgb;bool ws=vN.z<-.35&&vP.z<-.45;vec3 c=base;
+  if(ws&&abs(vP.x)>.955-(vP.y-1.33)*.385)discard;
+  if(ws){vec2 g=vec2(vP.x,(vP.y-1.33)*1.80);float cl=min(since(g,vec2(-.56,-.050)),since(g,vec2(.12,-.055)));
+    float edgeY=min(g.y+.40,.80-g.y),edgeX=(g.x<0.?1.02:1.10)-(vP.y-1.33)*.26-abs(g.x);float edge=min(edgeY,edgeX);
+    float n=texture2D(uNz,g*2.2).r,n2=texture2D(uNz,g*9.).a;
+    vec3 d1=drops(g,17.,1.,cl,9.),d2=drops(g+.31,34.,7.,cl,6.),d3=drops(g+.77,70.,13.,cl,4.);
+    vec2 off=-(d1.xy*.085+d2.xy*.055+d3.xy*.030);float m=max(max(d1.z,d2.z),d3.z);
+    // thin smear just behind the blade
+    float film=exp(-cl*2.6)*step(cl,50.);float streak=texture2D(uNz,vec2(length(g-vec2(g.x<.05?-.56:.12,-.05))*9.,.3)).r;off+=vec2(n2-.5,n-.5)*film*.012*streak;
+    c=texture2D(uSrc,uv+off*vec2(uRes.y/uRes.x,1.)).rgb;
+    if(m>.02){c=c*(.80+.25*m)+base*.05;float hl=max(dot(normalize(vec3(d1.xy+d2.xy+d3.xy,.6)),normalize(vec3(-.3,.7,.6))),0.);c+=(uAmb*1.5+uBounce*.12)*pow(hl,12.)*.5;}
+    // haze and frost the blades never reach
+    vec3 blur=vec3(0.);float un=step(900.,cl);float frost=smoothstep(.12,.0,edge-n*.10)+un*smoothstep(.52,.80,n*.6+n2*.4+.10)*.45;frost=clamp(frost,0.,1.);
+    if(frost>.01){for(int i=0;i<8;i++){float a=float(i)*.785+ign(gl_FragCoord.xy)*6.28;blur+=texture2D(uSrc,uv+vec2(cos(a),sin(a))*(.008+.012*fract(float(i)*.37))).rgb;}blur/=8.;
+      float fern=pow(texture2D(uNz,g*vec2(7.,7.)+n*.4).a,2.);c=mix(c,blur*(.55+.5*fern)+(uAmb*.9+uAur*.3+uBounce*.10)*(.25+fern),frost*.88);}
+    c*=mix(1.,.90,film*.4);
+    if(uCrack>0.){vec2 h=g-uHit;float r=length(h),a=atan(h.y,h.x);float sec=floor(a*4.1+1.7*texture2D(uNz,h*.5).r);float e=1e3;
+      for(int k=0;k<3;k++){float A=(float(k)*2.094+.4);vec2 dd=vec2(cos(A),sin(A));}
+      float jag=(texture2D(uNz,vec2(r*2.,sec*.13)).r-.5)*.5;float ra=abs(fract((a+jag*.6)*2.7)-.5)/2.7*r;float ring=abs(fract((r+jag*.10+h12(vec2(sec,1.))*.06)*9.)-.5)/9.;
+      float ln=smoothstep(.0032,.0,ra)*smoothstep(uCrack*1.1,0.,r)+smoothstep(.0024,0.,ring)*smoothstep(.30*uCrack,.05,r);vec2 sh=vec2(h12(vec2(sec,2.))-.5,h12(vec2(sec,5.))-.5);
+      c=mix(c,texture2D(uSrc,uv+sh*.022*smoothstep(.6,.1,r)*uCrack).rgb,.8*smoothstep(uCrack,0.,r));c+=ln*(.05+uAmb*2.+uBounce*.7);}
+  }else{float n=texture2D(uNz,vP.zy*3.).r;float e=min(vP.y-1.352,1.77-vP.y);float f=smoothstep(.07,0.,e-n*.05);c=mix(base*.93,base*.45+uAmb*.6+uBounce*.02,f*.8);
+    float dn=h12(floor(vP.zy*55.));}
+  gl_FragColor=vec4(c,1.);}` });
+
+// ---------- full-screen passes ----------
+const FSV = `varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
+const pass = (fragmentShader, uniforms, o = {}) => new THREE.ShaderMaterial({ uniforms: { ...U, ...uniforms }, vertexShader: FSV, fragmentShader: COMMON + 'varying vec2 vUv;' + fragmentShader, depthTest: false, depthWrite: false, ...o });
+const RAY = `uniform sampler2D uDepth;uniform mat4 uIP,uCW;uniform vec2 uCam;
+vec3 rayDir(vec2 u){vec4 p=uIP*vec4(u*2.-1.,1.,1.);return mat3(uCW)*(p.xyz/p.w);}
+float lin(float z){return uCam.x*uCam.y/(uCam.y-z*(uCam.y-uCam.x));}`;
+const volumePass = (u) => pass(RAY + `
+void main(){vec3 r=rayDir(vUv);float zl=lin(texture2D(uDepth,vUv).r);float vz=length(r);vec3 d=r/vz;vec4 fw=uCW*vec4(0.,0.,-1.,0.);float T=zl/max(dot(d,fw.xyz),.05);
+  if(zl<2.2){gl_FragColor=vec4(0.,0.,0.,T);return;}
+  float M=min(T,75.);float j=ign(gl_FragCoord.xy);float acc=0.;const int S=22;float prev=1.6;
+  for(int i=0;i<S;i++){float k=(float(i)+j)/float(S);float t=1.6+k*k*(M-1.6);float dt=t-prev;prev=t;vec3 P=uEye+d*t;float I=headI(P);if(I<1e-4)continue;
+    float s=shadowAt(P,.3);float h=P.y-(uHP.y-1.1)-dot(P.xz-uHP.xz,uHF.xz)*uHF.y;
+    float n=texture2D(uNz,P.xz*.045+vec2(P.y*.05,0.)+uWind*uT*-.02).r;float n2=texture2D(uNz,P.xz*.17+vec2(0.,P.y*.22)-uWind*uT*.09).a;
+    float den=uFog*(.35+1.5*n*n2*1.6)+.030*uStorm*exp(-max(h,0.)*2.2)*smoothstep(.42,.72,n2);acc+=I*s*den*dt*exp(-uFog*t);}
+  gl_FragColor=vec4(acc*HCOL*.115,T);}`, u);
+const fogPass = (u) => pass(RAY + `uniform sampler2D uSrc,uVol;uniform vec2 uVR;
+void main(){vec3 c=texture2D(uSrc,vUv).rgb;float z=texture2D(uDepth,vUv).r;float zl=lin(z);if(zl<2.2){gl_FragColor=vec4(c,1.);return;}
+  vec3 r=rayDir(vUv);vec3 d=normalize(r);vec4 fw=uCW*vec4(0.,0.,-1.,0.);float T=zl/max(dot(d,fw.xyz),.05);bool sky=z>.99999;if(sky)T=3000.;
+  float k=exp(-fogTau(0.,d.y,T));
+  // depth-aware upsample of the half-size light shafts
+  vec3 v=vec3(0.);float w=0.;float Tc=min(T,75.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){vec4 s=texture2D(uVol,vUv+vec2(x,y)*uVR);float q=exp(-abs(min(s.a,75.)-Tc)*.6)+1e-4;v+=s.rgb*q;w+=q;}v/=w;
+  float g=.75+.5*texture2D(uNz,d.xz/(abs(d.y)+.35)*.12+uWind*uT*-.004).r;
+  gl_FragColor=vec4(c*k+uFogC*g*(1.-k)+halos(uEye,d,min(T,900.))+v,1.);}`, u);
+const copyPass = (u) => pass(`uniform sampler2D uSrc;void main(){gl_FragColor=texture2D(uSrc,vUv);}`, u);
+// enlarge with a smooth curve, then put a little edge back
+const sharpPass = (u) => pass(`uniform sampler2D uSrc;uniform vec2 uPx;uniform float uK;
+void main(){vec3 c=texture2D(uSrc,vUv).rgb;if(uK<.5){gl_FragColor=vec4(c,1.);return;}
+  vec2 s=vUv/uPx-.5,f=fract(s);s-=f;f=f*f*f*(f*(f*6.-15.)+10.);c=mix(c,texture2D(uSrc,(s+f+.5)*uPx).rgb,.5);
+  vec3 l=texture2D(uSrc,vUv-vec2(uPx.x,0.)).rgb,r=texture2D(uSrc,vUv+vec2(uPx.x,0.)).rgb,d=texture2D(uSrc,vUv-vec2(0.,uPx.y)).rgb,t=texture2D(uSrc,vUv+vec2(0.,uPx.y)).rgb;
+  vec3 lo=min(c,min(min(l,r),min(d,t))),hi=max(c,max(max(l,r),max(d,t)));gl_FragColor=vec4(clamp(c+(c-(l+r+d+t)*.25)*.55,lo,hi),1.);}`, u);
+const downPass = (u) => pass(`uniform sampler2D uSrc;uniform vec2 uPx;uniform float uFirst;
+vec3 s(vec2 o){vec3 c=min(texture2D(uSrc,vUv+o*uPx).rgb,vec3(60.));return uFirst>.5?c/(1.+max(c.r,max(c.g,c.b))*.12):c;}
+void main(){vec3 c=s(vec2(0.))*.25+(s(vec2(-1.,-1.))+s(vec2(1.,-1.))+s(vec2(-1.,1.))+s(vec2(1.,1.)))*.125+(s(vec2(-2.,0.))+s(vec2(2.,0.))+s(vec2(0.,2.))+s(vec2(0.,-2.)))*.0625;gl_FragColor=vec4(max(c,vec3(0.)),1.);}`, u);
+const upPass = (u) => pass(`uniform sampler2D uSrc,uAdd;uniform vec2 uPx;uniform float uW;
+void main(){vec3 c=texture2D(uSrc,vUv).rgb*4.;c+=(texture2D(uSrc,vUv+vec2(1.,0.)*uPx).rgb+texture2D(uSrc,vUv-vec2(1.,0.)*uPx).rgb+texture2D(uSrc,vUv+vec2(0.,1.)*uPx).rgb+texture2D(uSrc,vUv-vec2(0.,1.)*uPx).rgb)*2.;
+ c+=texture2D(uSrc,vUv+uPx).rgb+texture2D(uSrc,vUv-uPx).rgb+texture2D(uSrc,vUv+vec2(1.,-1.)*uPx).rgb+texture2D(uSrc,vUv+vec2(-1.,1.)*uPx).rgb;gl_FragColor=vec4(c/16.*uW+texture2D(uAdd,vUv).rgb,1.);}`, u);
+const finalPass = (u) => pass(`uniform sampler2D uSrc,uBl;uniform vec2 uRes;uniform float uExp,uCrash,uFade,uBlur;
+vec3 aces(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){vec2 q=vUv-.5;float r2=dot(q,q);vec3 c;vec2 ca=q*r2*.0045;
+  c=vec3(texture2D(uSrc,vUv+ca).r,texture2D(uSrc,vUv).g,texture2D(uSrc,vUv-ca).b);
+  if(uBlur>.01){vec3 b=vec3(0.);for(int i=0;i<12;i++){float a=float(i)*2.4+ign(gl_FragCoord.xy)*6.28;float r=sqrt(float(i)+.5)*.0052*uBlur;b+=min(texture2D(uSrc,vUv+vec2(cos(a),sin(a)*uRes.x/uRes.y)*r).rgb,vec3(8.));}c=mix(c,b/12.,min(uBlur,1.));}
+  c+=texture2D(uBl,vUv).rgb*.085;c*=uExp;
+  c*=1.-smoothstep(.12,.62,r2)*.55;
+  float l=dot(c,vec3(.25,.6,.15));c=mix(c,vec3(l)*vec3(1.25,.72,.66),uCrash*.55);
+  c=aces(c);c=pow(c,vec3(1./2.2));c=mix(c,c*c*(3.-2.*c),.18);
+  float g=h12(gl_FragCoord.xy+fract(uT*7.3)*311.)-.5;c+=g*.030*(1.-l*.4);
+  gl_FragColor=vec4(c*uFade,1.);}`, u);
+const screenMat = (map, k = 1) => world({ uniforms: { map: { value: map }, uK: { value: k } }, vertexShader: `varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform sampler2D map;uniform float uK;varying vec2 vU;void main(){vec4 t=texture2D(map,vU);gl_FragColor=vec4(t.rgb*uK,t.a);}` });
+const mirrorMat = (map, r) => world({ uniforms: { map: { value: map }, uRect: { value: new THREE.Vector4(...r) }, uRound: { value: .12 } }, vertexShader: `varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform sampler2D map;uniform vec4 uRect;varying vec2 vU;void main(){vec2 q=abs(vU-.5)*2.;vec2 e=max(q-vec2(.90,.72),0.)/vec2(.10,.28);if(length(e)>1.)discard;vec2 u=vec2(1.-vU.x,vU.y);vec3 c=texture2D(map,uRect.xy+u*uRect.zw).rgb;float rim=smoothstep(.80,1.,length(e));gl_FragColor=vec4(c*vec3(.80,.86,.90)*(1.-rim*.8),1.);}` });
+Object.assign(TB, { COMMON, sharpPass, U, NL, noiseTexture, hideTexture, terrainMat, foliageMat, propMat, skyMat, flakeMat, cabMat, glassMat, volumePass, fogPass, copyPass, downPass, upPass, finalPass, screenMat, mirrorMat });
+}

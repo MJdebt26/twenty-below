@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Twenty Below</title>
+<meta name="description" content="A night drive through the snow in a 2018 Silverado. Plays in your browser.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta property="og:type" content="website"><meta property="og:title" content="Twenty Below"><meta property="og:description" content="A night drive through the snow in a 2018 Silverado. Plays in your browser.">
+<meta property="og:url" content="https://mjdebt26.github.io/twenty-below/"><meta property="og:image" content="https://mjdebt26.github.io/twenty-below/preview.jpg"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#020406">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--green:#00694a;--yellow:#ffc20a;--ink:#f3f7fa;--soft:#b9c6d0;--l:max(22px,env(safe-area-inset-left));--r:max(22px,env(safe-area-inset-right));--t:max(18px,env(safe-area-inset-top));--b:max(20px,env(safe-area-inset-bottom))}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#020406;color:var(--ink);font:500 16px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#020406;z-index:9;transition:opacity .6s;text-align:center;padding:20px}#load.done{opacity:0;pointer-events:none}
+#load b{font-size:34px;font-weight:700;line-height:1.05}#load i{display:block;width:220px;height:4px;background:#ffffff22;border-radius:4px;overflow:hidden}#load i:before{content:"";display:block;height:100%;width:var(--p,5%);background:var(--ink);transition:width .3s}#load span{color:var(--soft)}
+.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:var(--t) var(--r) var(--b) var(--l);overflow:auto;z-index:3}
+#menu{align-content:start;gap:clamp(14px,3vh,30px);padding-top:clamp(20px,8vh,90px);background:linear-gradient(#0204068c,#02040626 55%,#02040600 75%)}
+h1{margin:0;font-weight:700;font-size:clamp(38px,6vw,64px);line-height:1;letter-spacing:-.02em;text-align:center;text-shadow:0 2px 22px #000a}
+#menu p{margin:10px 0 0;text-align:center;color:#d9e3ea;font-size:18px;text-shadow:0 1px 8px #000}
+.gantry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;width:min(760px,100%)}
+.sign{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;text-align:left;background:var(--green);border-radius:16px;padding:20px 22px 17px;box-shadow:inset 0 0 0 4px var(--green),inset 0 0 0 7px #fff,0 14px 40px #0009;transition:transform .16s,filter .16s}
+.sign:hover,.sign:focus-visible{transform:translateY(-3px);filter:brightness(1.16)}.sign b{font-size:clamp(23px,3vw,32px);font-weight:700;line-height:1.08}.sign span{grid-column:1;font-size:16px;font-weight:600}.sign small{grid-column:1/-1;margin-top:8px;padding-top:9px;border-top:3px solid #fff;font-size:16px;font-weight:600}
+.sign svg{grid-row:1/3;grid-column:2;width:50px;height:50px;fill:none;stroke:#fff;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.links{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.btn{min-height:44px;padding:9px 18px 7px;border-radius:9px;background:#0a1118d9;box-shadow:inset 0 0 0 1.5px #ffffff4d;font-weight:600}.btn:hover{background:#1c2a35}.btn.go{background:#f3f7fa;color:#0b1218;box-shadow:none}.btn.go:hover{background:#fff}
+.keys{position:fixed;left:0;right:0;bottom:var(--b);display:flex;gap:8px 20px;flex-wrap:wrap;justify-content:center;font-size:15px;color:#dbe5ec;padding:0 var(--r) 0 var(--l);text-shadow:0 1px 5px #000}
+kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2px 7px 0;margin-right:4px;border-radius:5px;background:#0a1118cc;box-shadow:inset 0 0 0 1.5px #ffffff59;font:600 14px Overpass,Arial,sans-serif;color:#fff}
+.card{width:min(460px,100%);background:#0b131af2;border-radius:16px;padding:26px;box-shadow:inset 0 0 0 1.5px #ffffff2e,0 24px 80px #000c;max-height:100%;overflow:auto;touch-action:pan-y}.card h2{margin:0 0 18px;font-size:34px;line-height:1.05;font-weight:700}.card p{margin:-6px 0 20px;color:#cfdae2;font-size:17px}.stack{display:grid;gap:10px}
+#over{background:linear-gradient(#0000,#020406d9)}#paused,#settings{background:#0204068c}
+#settings .card{width:min(540px,100%)}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 14px;padding:9px 0;border-top:1px solid #ffffff1f}.row input[type=range]{grid-column:1/-1;width:100%;height:28px;accent-color:#f3f7fa;touch-action:pan-x}.row output{font-weight:600;font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:4px;flex-wrap:wrap}.seg button{min-height:38px;padding:6px 12px 4px;border-radius:7px;font-weight:600;color:#cfdae2}.seg button:hover{background:#ffffff14}.seg button[aria-pressed=true]{background:#f3f7fa;color:#0b1218}
+.kk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:12px 0 18px;font-size:15px;color:#dbe5ec}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:2;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px #000c}body[data-mode=menu] #hud,body.nohud #hud>:not(#tools):not(#toast){display:none}
+#trip{position:absolute;left:var(--l);top:var(--t);width:min(210px,40vw)}#big{font-size:clamp(23px,2.6vw,31px);font-weight:700;line-height:1.1}#sub{font-size:15px;font-weight:600;color:#d3dee6}#trip i{display:block;height:4px;margin-top:6px;border-radius:4px;background:#ffffff33;overflow:hidden}#bar{display:block;height:100%;width:0;background:#fff;border-radius:4px}
+#speed{position:absolute;left:var(--l);bottom:var(--b);display:flex;align-items:flex-end;gap:9px;line-height:1}#spd{font-size:clamp(46px,5vw,66px);font-weight:700;letter-spacing:-.03em;line-height:.82}#speed div{display:grid;gap:5px;font-size:15px;font-weight:600}#gear{display:inline-grid;place-items:center;min-width:22px;height:22px;padding-top:2px;margin-right:7px;border-radius:5px;background:#f3f7fa;color:#0b1218;text-shadow:none;font-weight:700}
+#bend{position:absolute;top:var(--t);left:50%;display:flex;align-items:center;gap:12px;transform:translate(-50%,-14px);opacity:0;transition:opacity .25s,transform .25s}#bend.on{opacity:1;transform:translate(-50%,0)}#bend svg{width:62px;height:62px;filter:drop-shadow(0 3px 8px #000a)}#bend b{display:block;font-size:22px;font-weight:700;line-height:1.1}#bend span{display:inline-block;margin-top:3px;background:var(--yellow);color:#111;font-weight:800;font-size:15px;border-radius:5px;padding:3px 8px 1px;text-shadow:none}#bend.hot span{background:#e5311d;color:#fff}
+#tools{position:fixed;right:var(--r);top:var(--t);display:flex;gap:7px;z-index:4}#tools button{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:#0a1118a6;pointer-events:auto}#tools button:hover{background:#1c2a35}#tools svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#mute[aria-pressed=true] .w{display:none}#mute:not([aria-pressed=true]) .x{display:none}#tools{transition:opacity .4s}body.still #tools:not(:focus-within){opacity:0}body[data-mode=menu] #pause{display:none}
+#toast{position:absolute;left:50%;top:27%;transform:translate(-50%,8px);background:#0a1118d9;border-radius:9px;padding:10px 18px 8px;font-weight:600;opacity:0;transition:.25s}#toast.show{opacity:1;transform:translate(-50%,0)}
+#hint{position:absolute;left:0;right:0;top:calc(var(--t) + 84px);display:flex;gap:8px 18px;flex-wrap:wrap;justify-content:center;font-size:15px;transition:opacity .8s}#hint.gone{opacity:0}
+#touch{display:none;position:fixed;inset:auto 0 0;padding:0 var(--r) var(--b) var(--l);justify-content:space-between;z-index:2;pointer-events:none}#touch div{display:flex;gap:10px;align-items:flex-end}#touch button{pointer-events:auto;touch-action:none;width:74px;height:74px;border-radius:14px;background:#0a111880;box-shadow:inset 0 0 0 1.5px #ffffff4d;display:grid;place-items:center}#touch button[data-k=g]{height:104px}#touch button.down{background:#ffffff3d}#touch svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+@media(pointer:coarse){body[data-mode=drive] #touch{display:flex}.keys,#hint,#full{display:none!important}#speed{bottom:calc(var(--b) + 112px)}}
+@media(max-width:640px){.gantry{grid-template-columns:minmax(0,1fr);gap:11px}.sign{padding:16px 20px 13px}.keys{font-size:14px;gap:6px 14px}#bend{top:calc(var(--t) + 60px)}#hint{display:none}.kk{grid-template-columns:minmax(0,1fr)}}
+@media(max-height:560px){#menu{padding-top:14px;gap:10px}.sign{padding:12px 18px 9px}h1{font-size:34px}#menu p{display:none}.keys,#hint{display:none!important}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body data-mode="menu">
+<div id="load"><b>Twenty Below</b><i></i><span id="loadT">Warming up the engine</span></div>
+<canvas id="view" tabindex="-1" aria-label="View from the driver’s seat of a pickup on a snowy road at night"></canvas>
+<div id="hud">
+  <div id="trip"><div id="big">0.00 mi</div><div id="sub"></div><i><span id="bar"></span></i></div>
+  <div id="bend"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="17" y="17" width="66" height="66" rx="6" transform="rotate(45 50 50)" fill="#ffc20a"/><rect x="20" y="20" width="60" height="60" rx="4" transform="rotate(45 50 50)" fill="none" stroke="#111" stroke-width="2.5"/><g transform="translate(50 50)"><g id="arrow"><path d="M-7 25V7Q-7 -7 7 -13" fill="none" stroke="#111" stroke-width="8"/><path d="M21 -20L2 -21L12 -3Z" fill="#111"/></g></g></svg><div><b id="bd"></b><span id="bs"></span></div></div>
+  <div id="speed"><b id="spd">0</b><div><span id="unit">mph</span><span><span id="gear">1</span><span id="drv"></span></span></div></div>
+  <div id="hint"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Drive</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>H</kbd>High beams</span><span><kbd>L</kbd>Cab light</span><span><kbd>O</kbd>Radio</span></div>
+  <div id="toast" role="status"></div>
+</div>
+<div id="tools"><button id="mute" aria-label="Mute" title="Mute (M)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="x" d="M17 9.5l5 5m0-5l-5 5"/></svg></button><button id="full" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="pause" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+<section id="menu" class="sheet">
+  <div><h1>Twenty Below</h1><p>2018 Silverado 1500. Two lanes of snow. All night.</p></div>
+  <div class="gantry">
+    <button class="sign" id="goE"><b>Endless</b><span>See how far you get</span><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M25 45V8M11 21L25 6l14 15"/></svg><small id="bestE">No distance yet</small></button>
+    <button class="sign" id="goS"><b>Sprint</b><span>2 miles, same road every time</span><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M10 42L38 12M17 10h23v23"/></svg><small id="bestS">No time yet</small></button>
+  </div>
+  <div class="links"><button class="btn" id="openSet">Settings and controls</button></div>
+  <div class="keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>or arrows to drive</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>H</kbd>High beams</span><span><kbd>O</kbd>Radio</span><span>Drag to look around</span></div>
+</section>
+<section id="paused" class="sheet" hidden><div class="card"><h2>Parked</h2><div class="stack"><button class="btn go" id="resume">Keep driving</button><button class="btn" id="restart">Restart this road</button><button class="btn" id="openSet2">Settings and controls</button><button class="btn" id="quit">Main menu</button></div></div></section>
+<section id="over" class="sheet" hidden><div class="card"><h2 id="overT"></h2><p id="overL"></p><div class="stack"><button class="btn go" id="again">Drive again</button><button class="btn" id="quit2">Main menu</button></div></div></section>
+<section id="settings" class="sheet" hidden><div class="card"><h2>Settings</h2>
+  <div class="row"><span>Graphics</span><div class="seg" id="setQ"><button data-v="auto">Auto</button><button data-v="high">High</button><button data-v="low">Low</button></div></div>
+  <div class="row"><span>Paint</span><div class="seg" id="setP"><button data-v="Red">Red</button><button data-v="Black">Black</button><button data-v="White">White</button><button data-v="Silver">Silver</button><button data-v="Blue">Blue</button></div></div>
+  <div class="row"><span>Units</span><div class="seg" id="setU"><button data-v="false">mph</button><button data-v="true">km/h</button></div></div>
+  <div class="row"><label for="rf">Field of view</label><output></output><input id="rf" type="range" min="50" max="80" data-o="fov" data-s="°"></div>
+  <div class="row"><label for="rs">Seat height</label><output></output><input id="rs" type="range" min="-10" max="10" data-o="seat" data-m="10"></div>
+  <div class="row"><label for="rc">Dash light</label><output></output><input id="rc" type="range" min="30" max="250" data-o="cabin" data-m="100" data-s="%"></div>
+  <div class="row"><label for="v1">Sound</label><output></output><input id="v1" type="range" min="0" max="100" data-o="vol.master" data-m="100" data-s="%"></div>
+  <div class="row"><label for="v2">Engine</label><output></output><input id="v2" type="range" min="0" max="100" data-o="vol.engine" data-m="100" data-s="%"></div>
+  <div class="row"><label for="v3">Road and wind</label><output></output><input id="v3" type="range" min="0" max="100" data-o="vol.road" data-m="100" data-s="%"></div>
+  <div class="row"><label for="v4">Radio</label><output></output><input id="v4" type="range" min="0" max="100" data-o="vol.radio" data-m="100" data-s="%"></div>
+  <div class="row"><label for="song">Play your own song on the radio</label><input id="song" type="file" accept="audio/*" style="grid-column:1/-1;font-size:16px;max-width:100%"></div>
+  <div class="kk"><span><kbd>W</kbd><kbd>S</kbd>Gas and brake</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>H</kbd>High beams</span><span><kbd>L</kbd>Cab light</span><span><kbd>F</kbd>2WD or 4WD</span><span><kbd>T</kbd>StabiliTrak</span><span><kbd>O</kbd>Change station</span><span><kbd>B</kbd>Horn</span><span><kbd>Q</kbd><kbd>E</kbd>Shift down, up</span><span><kbd>G</kbd>Automatic or manual</span><span><kbd>C</kbd>Hold to zoom</span><span><kbd>R</kbd>Back on the road</span><span><kbd>U</kbd>Hide readouts</span><span><kbd>M</kbd>Mute</span></div>
+  <button class="btn go" id="closeSet" style="width:100%">Done</button></div></section>
+<div id="touch"><div><button data-k="l" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-k="r" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div><div><button data-k="b" aria-label="Brake"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button><button data-k="g" aria-label="Gas"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button></div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
+<script type="module">
+const load = document.getElementById('load'), say = (t, p) => { document.getElementById('loadT').textContent = t; if (p) load.style.setProperty('--p', p + '%'); };
+try {
+  window.THREE = await import('three'); say('Scraping the windshield', 25);
+  const files = ['core', 'shaders', 'photo', 'shape', 'shell', 'cockpit', 'render', 'world', 'drive', 'sound', 'game'];
+  for (const [i, f] of files.entries()) { await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'js/' + f + '.js'; s.onload = ok; s.onerror = () => no(new Error('js/' + f + '.js did not load')); document.head.append(s); }); say('Scraping the windshield', 25 + i * 6); }
+  await Promise.race([Promise.all(['500', '600', '700', '800'].map((w) => document.fonts.load(w + ' 40px Overpass'))), new Promise((r) => setTimeout(r, 2500))]); say('Pulling out of the driveway', 90); await new Promise((r) => setTimeout(r, 40));
+  if (new URLSearchParams(location.search).has('debug')) TB.debug = 1;
+  const go = async (data) => { await TB.start(data || {}); say('', 100); load.classList.add('done'); setTimeout(() => load.remove(), 700); };
+  const hot = window.claude?.hot; if (hot?.ready) hot.ready(go); else await go(hot?.data);
+} catch (e) { console.error(e); say(/WebGL/i.test(e.message) ? 'This game needs WebGL, which this browser has turned off.' : 'The game could not start: ' + e.message); }
+</script>
+</body></html>
