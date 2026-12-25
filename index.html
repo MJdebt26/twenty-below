@@ -103,8 +103,8 @@ kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2p
 const load = document.getElementById('load'), say = (t, p) => { document.getElementById('loadT').textContent = t; if (p) load.style.setProperty('--p', p + '%'); };
 try {
   window.THREE = await import('three'); say('Scraping the windshield', 25);
-  const files = ['core', 'shaders', 'photo', 'shape', 'shell', 'cockpit', 'render', 'world', 'drive', 'sound', 'game'];
-  for (const [i, f] of files.entries()) { await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'js/' + f + '.js'; s.onload = ok; s.onerror = () => no(new Error('js/' + f + '.js did not load')); document.head.append(s); }); say('Scraping the windshield', 25 + i * 6); }
+  const files = ['core', 'shaders', 'photo', 'shape', 'shell', 'hands', 'sleeve', 'cloth', 'trim', 'cockpit', 'render', 'world', 'drive', 'sound', 'game'];
+  for (const [i, f] of files.entries()) { await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'js/' + f + '.js'; s.onload = ok; s.onerror = () => no(new Error('js/' + f + '.js did not load')); document.head.append(s); }); say('Scraping the windshield', 25 + i * 4.5); }
   await Promise.race([Promise.all(['500', '600', '700', '800'].map((w) => document.fonts.load(w + ' 40px Overpass'))), new Promise((r) => setTimeout(r, 2500))]); say('Pulling out of the driveway', 90); await new Promise((r) => setTimeout(r, 40));
   if (new URLSearchParams(location.search).has('debug')) TB.debug = 1;
   const go = async (data) => { await TB.start(data || {}); say('', 100); load.classList.add('done'); setTimeout(() => load.remove(), 700); };
