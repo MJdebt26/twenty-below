@@ -41,12 +41,12 @@ float beamI(vec2 a){
   float cut=.002+clamp(a.x*.22,0.,.030), c=smoothstep(cut+.016,cut-.014,a.y);
   float hot=exp(-(a.x-.03)*(a.x-.03)/.05-(a.y+.034)*(a.y+.034)/.0016);
   float wide=exp(-a.x*a.x/.62-(a.y+.062)*(a.y+.062)/.0075);
-  float foot=exp(-a.x*a.x/1.1)*smoothstep(-.75,-.08,a.y)*.045;
+  float foot=exp(-a.x*a.x/1.1)*smoothstep(-.75,-.08,a.y)*.060;
   float low=(hot*1.15+wide*.34+foot)*c+.020*exp(-a.x*a.x/.45-a.y*a.y/.10);
   float hi=.62*exp(-a.x*a.x/.05-a.y*a.y/.016)+.20*exp(-a.x*a.x/.40-a.y*a.y/.09);
   return low+hi*uBeam;}
 float headI(vec3 P){vec3 r=P-uHP;float z=dot(r,uHF);if(z<.25)return 0.;
-  return beamI(vec2(dot(r,uHR),dot(r,uHU))/z)*uHI/(dot(r,r)+120.);}
+  return beamI(vec2(dot(r,uHR),dot(r,uHU))/z)*uHI*1.08/(dot(r,r)+430.);}
 float shadowAt(vec3 P,float bias){vec4 c=uHM*vec4(P,1.);if(c.w<.3)return 1.;vec3 q=c.xyz/c.w*.5+.5;
   if(any(lessThan(q.xy,vec2(0.)))||any(greaterThan(q.xy,vec2(1.))))return 1.;return step(q.z-bias/(c.w*c.w),texture2D(uHS,q.xy).r);}
 float shadowPCF(vec3 P){float a=ign(gl_FragCoord.xy)*6.283;vec4 c=uHM*vec4(P,1.);if(c.w<.3)return 1.;vec3 q=c.xyz/c.w*.5+.5;
@@ -136,7 +136,7 @@ void main(){
   // tread ribs pressed into the packed snow
   float rib=sin(vR.x*62.8)*.10*track*exp(-dist*.12); g*=mix(1.,.30,bare); g.y+=rib*(1.-bare);
   vec3 T=normalize(cross(vec3(0.,0.,1.),N)),B=cross(N,T);
-  N=normalize(N-(T*g.x+B*g.y)*.62);
+  N=normalize(N-(T*g.x+B*g.y)*.80);
   vec3 V=normalize(uEye-vP);
   float fine=n2.a*.10+n1.r*.12;
   vec3 snow=mix(vec3(.70,.76,.84),vec3(.86,.89,.93),n0.r)-fine;
@@ -144,7 +144,7 @@ void main(){
   vec3 alb=mix(snow,pack,track*.9); alb=mix(alb,vec3(.045,.05,.058)+n2.r*.05,bare*.88);
   alb*=mix(1.,.80,smoothstep(.62,.80,n0.a)*(1.-onroad));
   float sh=shadowPCF(vP+N*.05); vec3 L=normalize(uHP-vP); float hI=headI(vP)*sh;
-  float ndl=max(dot(N,L),0.); float wrap=mix(.11,.04,bare);
+  float ndl=max(dot(N,L),0.); float wrap=mix(.085,.04,bare);
   vec3 ll=lampLight(vP,N,.10);vec3 dif=hI*HCOL*(ndl*(1.-wrap)+wrap*.55)*1.25+ll+skyAmb(N);
   vec3 c=alb*dif;
   // ice shine: lamps smear toward the eye
@@ -179,6 +179,7 @@ void main(){vec4 t=texture2D(map,vU);float al=t.a;if(uPass>1.5){if(al<uCut)disca
   vec3 N=normalize(vN),V=normalize(uEye-vP);
   float snow=clamp(t.b*1.35-t.g*.35-.12,0.,1.);snow=mix(snow*.45,snow,vSn);
   vec3 alb=mix(t.rgb*vTint*vec3(.62,.72,.60),vec3(.80,.85,.92),snow);
+  if(vU.x<.0113&&abs(vU.y-.539)<.0012){vec2 bq=vec2(vU.x*900.+vTint.x*7.,vP.y*1.1);float b1=texture2D(uNz,bq*vec2(.10,.35)).r,b2=texture2D(uNz,bq*vec2(.31,1.9)).a;alb=vec3(.105,.074,.054)*(.35+1.5*b1*b2);alb=mix(alb,vec3(.74,.80,.88),smoothstep(.62,.74,b1*.6+b2*.25+.20*N.x));}
   vec3 L=normalize(uHP-vP);float hI=headI(vP);float sh=hI>.0005?shadowAt(vP+L*.35,.6):1.;
   float ndl=.38+.62*abs(dot(N,L));
   vec3 dif=hI*HCOL*sh*ndl*.95+lampLight(vP,N,.45)*.85+skyAmb(N)*.8;
@@ -196,7 +197,7 @@ void main(){vec4 p=vec4(position,1.);vec3 n=normal;
   vec4 w=modelMatrix*p;vP=w.xyz;vN=normalize(mat3(modelMatrix)*n);vC=aC;vE=aE;vU=uv;gl_Position=projectionMatrix*viewMatrix*w;}`,
   fragmentShader: `uniform sampler2D map;uniform float uBlink;varying vec3 vP,vN,vC;varying vec2 vE,vU;
 void main(){if(uPass>1.5){gl_FragColor=vec4(1.);return;}
-  vec3 N=normalize(vN),V=normalize(uEye-vP);vec3 alb=vC;float retro=vE.x;
+  vec3 N=normalize(vN),V=normalize(uEye-vP);vec3 alb=vC;float retro=vE.x;if(vE.x+vE.y<.01)alb*=.55+.9*texture2D(uNz,vec2((vP.x+vP.z)*1.7,vP.y*.13)).a;
 #ifdef MAPPED
   vec4 m=texture2D(map,vU);if(m.a<.5)discard;alb*=m.rgb;
 #endif
@@ -229,7 +230,7 @@ void main(){if(uPass>1.5){gl_FragColor=vec4(1.);return;}vec3 d=normalize(vD);flo
       vec3 col=mix(vec3(.10,1.,.42),vec3(.16,.55,.95),smoothstep(.15,.6,k));col=mix(col,vec3(.75,.15,.62),smoothstep(.55,1.,k));
       au+=col*ridge*ray*exp(-k*2.6)*(k<.08?k*12.:1.);}
     c+=au*(.832/float(AUR))*clear*smoothstep(.02,.20,d.y)*(1.-.3*y);}
-  gl_FragColor=vec4(uPass>.5?mix(uFogC*1.2,c,smoothstep(.0,.5,d.y)*clear):c,1.);}` });
+  if(uPass>.5)c=inlineFog(mix(uFogC*.8,c,clear),uEye+d*600.);gl_FragColor=vec4(c,1.);}` });
 
 // ---------- falling snow, streaked by the truck's own speed ----------
 const flakeMat = () => world({
@@ -339,7 +340,7 @@ vec3 blade(vec2 g,vec2 piv,float PMAX){vec2 r=g-piv;float l=length(r),a=atan(r.y
 vec3 drops(vec2 g,float sc,float seed,float clean,float life){vec2 q=g*sc,i=floor(q);vec3 o=vec3(0.);
   for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){vec2 c=i+vec2(x,y);float r1=h12(c+seed),r2=h12(c+seed+17.3),r3=h12(c+seed+41.7);if(r3>uWet)continue;
     float T=life*(.6+r1);float age=mod(uT+r2*T*7.,T);if(age>clean)continue;
-    vec2 p=c+.5+(vec2(r1,r2)-.5)*.75;float grow=smoothstep(0.,.10,age)*smoothstep(T,T*.8,age);float R=(.10+.24*r1*r1)*(.5+.5*grow)*grow;
+    vec2 p=c+.5+(vec2(r1,r2)-.5)*.75;float grow=smoothstep(0.,.10,age)*smoothstep(T,T*.8,age);float R=(.08+.26*r1*r1*r1)*(.5+.5*grow)*grow;
     vec2 d=q-p;d.y*=.82;d+=(.5-vec2(h12(c+3.1),h12(c+9.4)))*.10*sin(atan(d.y,d.x)*3.+r1*6.);float l=length(d);if(l<R){float k=l/R;o=vec3(d/R*k,1.-k*k*k);}}return o;}
 void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz=uCam.x*uCam.y/(uCam.y-z*(uCam.y-uCam.x));
   if(dz<vZ-.012)discard;
@@ -348,18 +349,18 @@ void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz
   if(ws){vec2 g=vec2(vP.x,(vP.y-1.33)*1.80);float cl=min(since(g,PA,MA),since(g,PB,MB));
     float edgeY=min(g.y+.40,.80-g.y),edgeX=(g.x<0.?1.02:1.10)-(vP.y-1.33)*.26-abs(g.x);float edge=min(edgeY,edgeX);
     float n=texture2D(uNz,g*2.2).r,n2=texture2D(uNz,g*9.).a;
-    vec3 d1=drops(g,25.,1.,cl,9.),d2=drops(g+.31,34.,7.,cl,6.);
+    vec3 d1=drops(g,44.,1.,cl,9.),d2=drops(g+.31,74.,7.,cl,6.);
 #if LITE<2
-    vec3 d3=drops(g+.77,70.,13.,cl,4.);
+    vec3 d3=drops(g+.77,135.,13.,cl,4.);
 #else
     vec3 d3=vec3(0.);
 #endif
 
-    vec2 off=-(d1.xy*.085+d2.xy*.055+d3.xy*.030);float m=max(max(d1.z,d2.z),d3.z);
+    vec2 off=-(d1.xy*.062+d2.xy*.040+d3.xy*.022);float m=max(max(d1.z,d2.z),d3.z);
     // thin smear just behind the blade
     float film=exp(-cl*2.6)*step(cl,50.);float streak=texture2D(uNz,vec2(length(g-vec2(g.x<.05?-.56:.12,-.05))*9.,.3)).r;off+=vec2(n2-.5,n-.5)*film*.012*streak;
     c=mix(base,texture2D(uSrc,uv+off*vec2(uRes.y/uRes.x,1.)).rgb,max(smoothstep(.0,.45,m),min(film*2.,1.)));
-    if(m>.02){c=c*(.80+.25*m)+base*.05;float hl=max(dot(normalize(vec3(d1.xy+d2.xy+d3.xy,.6)),normalize(vec3(-.3,.7,.6))),0.);c+=(uAmb*1.5+uBounce*.12)*pow(hl,12.)*.5;}
+    if(m>.02){c=mix(base,c,.86)*(.72+.36*smoothstep(0.,.5,m));float hl=max(dot(normalize(vec3(d1.xy+d2.xy+d3.xy,.6)),normalize(vec3(-.3,.7,.6))),0.);c+=(uAmb*1.5+uBounce*.12)*pow(hl,12.)*.5;}
     vec3 b1=blade(g,PA,MA),b2=blade(g,PB,MB);float slush=max(b1.x,b2.x),fresh=max(b1.y,b2.y);float ridge=max(b1.z,b2.z)*step(100.,cl);
     if(fresh>.01){vec2 sm=vec2(n2-.5,texture2D(uNz,g*vec2(23.,31.)).r-.5)*fresh;c=mix(c,texture2D(uSrc,uv+sm*.022).rgb,.75);c+=(uBounce*.020+uAmb*.35)*fresh*fresh*smoothstep(.45,.7,streak);}
     float ice=max(slush*.85,ridge*.75);if(ice>.01){float gr=texture2D(uNz,g*37.).a;vec3 thru=texture2D(uSrc,uv+(vec2(gr,n2)-.5)*.035).rgb;c=mix(c,thru*(.45+.35*gr)+(uBounce*.075+uAmb*1.5+uAur*.2)*(.35+gr),ice);}
@@ -391,7 +392,7 @@ void main(){vec3 r=rayDir(vUv);float zl=lin(texture2D(uDepth,vUv).r);float vz=le
     float s=shadowAt(P,.3);float h=P.y-(uHP.y-1.1)-dot(P.xz-uHP.xz,uHF.xz)*uHF.y;
     float n=texture2D(uNz,P.xz*.045+vec2(P.y*.05,0.)+uWind*uT*-.02).r;float n2=texture2D(uNz,P.xz*.17+vec2(0.,P.y*.22)-uWind*uT*.09).a;
     float den=uFog*(.35+1.5*n*n2*1.6)+.030*uStorm*exp(-max(h,0.)*2.2)*smoothstep(.42,.72,n2);acc+=I*s*den*dt*exp(-uFog*t);}
-  gl_FragColor=vec4(acc*HCOL*.115,T);}`, u);
+  gl_FragColor=vec4(acc*HCOL*.150,T);}`, u);
 const fogPass = (u) => pass(RAY + `uniform sampler2D uSrc,uVol;uniform vec2 uVR;
 void main(){vec3 c=texture2D(uSrc,vUv).rgb;float z=texture2D(uDepth,vUv).r;float zl=lin(z);if(zl<2.2){gl_FragColor=vec4(c,1.);return;}
   vec3 r=rayDir(vUv);vec3 d=normalize(r);vec4 fw=uCW*vec4(0.,0.,-1.,0.);float T=zl/max(dot(d,fw.xyz),.05);bool sky=z>.99999;if(sky)T=3000.;
@@ -400,6 +401,32 @@ void main(){vec3 c=texture2D(uSrc,vUv).rgb;float z=texture2D(uDepth,vUv).r;float
   vec3 v=vec3(0.);float w=0.;float Tc=min(T,75.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){vec4 s=texture2D(uVol,vUv+vec2(x,y)*uVR);float q=exp(-abs(min(s.a,75.)-Tc)*.6)+1e-4;v+=s.rgb*q;w+=q;}v/=w;
   float g=.75+.5*texture2D(uNz,d.xz/(abs(d.y)+.35)*.12+uWind*uT*-.004).r;
   gl_FragColor=vec4(c*k+uFogC*g*(1.-k)+halos(uEye,d,min(T,900.))+v,1.);}`, u);
+// what a shutter would see: things smear along the way the truck is moving past them
+const motionPass = (u) => pass(RAY + `uniform sampler2D uSrc;uniform mat4 uVP;uniform vec3 uMV,uMW;uniform float uShut;uniform vec2 uPx;
+void main(){vec3 c=texture2D(uSrc,vUv).rgb;float zl=lin(texture2D(uDepth,vUv).r);if(zl<2.2||uShut<=0.){gl_FragColor=vec4(c,1.);return;}
+  vec3 r=rayDir(vUv);vec4 fw=uCW*vec4(0.,0.,-1.,0.);vec3 d=normalize(r);vec3 P=d*min(zl/max(dot(d,fw.xyz),.05),400.);vec3 m=-(uMV+cross(uMW,P))*uShut;
+  vec4 q=uVP*vec4(uEye+P+m,1.);vec2 v=q.w>.3?(q.xy/q.w*.5+.5-vUv):vec2(0.);float l=length(v*vec2(1.,uPx.x/uPx.y));if(l<uPx.x*.6){gl_FragColor=vec4(c,1.);return;}v*=min(1.,.055/l);
+#if LITE==0
+  const int N=11;
+#elif LITE==1
+  const int N=8;
+#else
+  const int N=5;
+#endif
+  float j=ign(gl_FragCoord.xy);vec3 s=c;float w=1.;for(int i=0;i<N;i++){vec2 u=vUv+v*((float(i)+j)/float(N)-.5);if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)continue;float z=lin(texture2D(uDepth,u).r);float k=step(2.2,z)*mix(1.,.25,smoothstep(1.3,2.5,z/zl));s+=min(texture2D(uSrc,u).rgb,vec3(30.))*k;w+=k;}
+  gl_FragColor=vec4(s/w,1.);}`, { uSrc: { value: null }, uVP: { value: new THREE.Matrix4() }, uMV: v3(), uMW: v3(), uShut: { value: 0 }, uPx: { value: new THREE.Vector2() }, ...u });
+// stars round street lamps and headlights, as a cold windshield and a lens draw them
+const glareMat = () => world({
+  transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uDepth: { value: null }, uCam: { value: new THREE.Vector2(.04, 900) }, uRes: { value: new THREE.Vector2(1, 1) } },
+  vertexShader: `attribute float aI;uniform sampler2D uDepth;uniform vec2 uCam,uRes;varying vec2 vQ;varying vec3 vL;varying float vK;
+void main(){int i=int(aI+.5);vec3 P,c;float k=1.;if(i<NL){P=uLP[i].xyz;c=uLC[i]*.038;if(uLP[i].w>.5)P.y+=.02;}else{int o=i-NL;P=uOP[o].xyz;float f=pow(max(dot(normalize(uEye-P),uOF[o]),0.),9.);c=vec3(1.,.95,.86)*uOP[o].w*(.0012+.0070*f);k=1.35;}
+  vec4 q=projectionMatrix*viewMatrix*vec4(P,1.);float d=q.w;vQ=position.xy;vK=float(i);gl_Position=vec4(2.,2.,2.,1.);vL=vec3(0.);if(d<4.||d>420.||c.r+c.g+c.b<=0.)return;
+  vec2 s=q.xy/q.w;float a=uRes.x/uRes.y,vis=0.;for(int n=0;n<9;n++){float t=float(n)*2.4,rr=n==0?0.:.0025+.0016*float(n);vec2 u=s*.5+.5+vec2(cos(t)/a,sin(t))*rr;float z=textureLod(uDepth,u,0.).r;z=uCam.x*uCam.y/(uCam.y-z*(uCam.y-uCam.x));vis+=step(d-1.6,z);}
+  vis/=9.;if(vis<=0.||abs(s.x)>1.25||abs(s.y)>1.25)return;c*=vis*exp(-uFog*d*.55)*(1.+18./(d+6.));float I=max(c.r,max(c.g,c.b));float sz=(.085+.16*min(sqrt(I),1.6))*k;vL=c;gl_Position=vec4(s+position.xy*sz*vec2(1./a,1.),0.,1.);}`,
+  fragmentShader: `varying vec2 vQ;varying vec3 vL;varying float vK;
+void main(){float r=length(vQ);if(r>1.)discard;float fade=(1.-r)*(1.-r);float core=.0035/(r*r+.0022),halo=.10*fade*fade;float st=0.;
+  for(int i=0;i<4;i++){float a=float(i)*.7854+.10+vK*.05;vec2 d=vec2(cos(a),sin(a));float x=abs(dot(vQ,d)),y=abs(dot(vQ,vec2(-d.y,d.x)));float L=i==0?1.:i==2?.72:.46;st+=exp(-y*y/(.00010+.0007*x*(1.-x)))*exp(-x*4.2/L)*L;}
+  float an=exp(-vQ.y*vQ.y*5200.)*exp(-abs(vQ.x)*3.2)*.55;gl_FragColor=vec4(vL*(core*fade+halo+(st*.62+an)*fade),1.);}` });
 const copyPass = (u) => pass(`uniform sampler2D uSrc;void main(){gl_FragColor=texture2D(uSrc,vUv);}`, u);
 // enlarge with a smooth curve, then put a little edge back
 const sharpPass = (u) => pass(`uniform sampler2D uSrc;uniform vec2 uPx;uniform float uK;
@@ -428,11 +455,11 @@ void main(){vec2 q=vUv-.5;float r2=dot(q,q);vec3 c;vec2 ca=q*r2*.0016;
   gl_FragColor=vec4(c*uFade,1.);}`, u);
 // a prop whose legs run: pairs swing about the hip and fold at the knee
 const deerMat = () => { const m = propMat(); m.uniforms.uGait = { value: 0 }; m.uniforms.uRun = { value: 0 }; m.vertexShader = m.vertexShader.replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;uniform float uGait,uRun;').replace('vec3 n=normal;', `vec3 n=normal;if(p.y<.70&&abs(p.x)>.045-.03*step(p.y,.60)&&p.z<.60){float f=p.z<.05?0.:1.,ph=uGait+f*2.5+(p.x>0.?.55:0.),hz=mix(-.335,.45,f);float k=smoothstep(.70,.56,p.y),a=sin(ph)*uRun*k*.85,kn=max(cos(ph),0.)*uRun*smoothstep(.45,.38,p.y)*1.15*(f>.5?-1.:1.);
-    vec2 q=vec2(p.z-hz,p.y-.43);q=mat2(cos(kn),sin(kn),-sin(kn),cos(kn))*q;p.z=hz+q.x;p.y=.43+q.y;q=vec2(p.z-hz,p.y-.68);q=mat2(cos(a),-sin(a),sin(a),cos(a))*q;p.z=hz+q.x;p.y=.68+q.y;}`).replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;varying vec3 vO;').replace('vec4 p=vec4(position,1.);', 'vec4 p=vec4(position,1.);vO=position;');
+    vec2 q=vec2(p.z-hz,p.y-.43);q=mat2(cos(kn),sin(kn),-sin(kn),cos(kn))*q;p.z=hz+q.x;p.y=.43+q.y;q=vec2(p.z-hz,p.y-.68);q=mat2(cos(a),-sin(a),sin(a),cos(a))*q;p.z=hz+q.x;p.y=.68+q.y;}`).replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;varying vec3 vO;').replace('vec4 p=vec4(position,1.);', 'vec4 p=vec4(position,1.);vO=position;if(aE.x>2.)p.xyz+=normal*.021*clamp(length((modelMatrix*vec4(position,1.)).xyz-uEye)/30.-.15,0.,1.6);');
   // winter coat: short hairs lying back along the body, no shine, a dusting of snow on the spine
   m.fragmentShader = m.fragmentShader.replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;varying vec3 vO;').replace('float cap=smoothstep(.55,.85,N.y+(n-.5)*.5)*step(vE.x+vE.y,.01);', `float skin=step(vE.x,.01);vec3 fw=abs(N);vec2 fq=vO.zy+vec2(vO.x*.6,vO.x*.35);float h1=texture2D(uNz,fq*vec2(2.6,9.)).a,h2=texture2D(uNz,fq*vec2(9.,37.)).a,h3=texture2D(uNz,fq*1.7).r;alb*=mix(1.,(.70+.32*h1+.40*(h2-.5)+.50*(h3-.35)),skin);N=normalize(N+vec3(h2-.5,h1-.5,h2-h1)*.55*skin);float cap=smoothstep(.62,.98,N.y+(n-.5)*.7+(h1-.5)*.6)*skin*.34*smoothstep(.80,.92,vO.y);`)
-    .replace(',40.)*.12;', ',40.)*.12*step(.01,vE.x);c+=alb*hI*HCOL*sh*pow(1.-max(dot(N,V),0.),3.)*.35*skin;'); return m; };
+    .replace('float hI=headI(vP);', 'float dl=length(vP-uHP);float hI=headI(vP)*1.25+uHI*.00034*smoothstep(.80,.97,dot(normalize(vP-uHP),uHF))*exp(-dl*.014);').replace('c+=alb*retro*hI*sh*smoothstep(.1,.6,dot(N,V))*5.;', 'c+=vec3(.62,1.,.50)*step(2.,retro)*hI*(.35+.65*sh)*smoothstep(.0,.5,dot(N,V))*9.;').replace(',40.)*.12;', ',40.)*.12*step(.01,vE.x);c+=alb*hI*HCOL*sh*pow(1.-max(dot(N,V),0.),3.)*.35*skin;'); return m; };
 const screenMat = (map, k = 1) => world({ uniforms: { map: { value: map }, uK: { value: k } }, vertexShader: `varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform sampler2D map;uniform float uK;varying vec2 vU;void main(){vec4 t=texture2D(map,vU);gl_FragColor=vec4(t.rgb*uK,t.a);}` });
 const mirrorMat = (map, r) => world({ uniforms: { map: { value: map }, uRect: { value: new THREE.Vector4(...r) }, uRound: { value: .12 } }, vertexShader: `varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform sampler2D map;uniform vec4 uRect;varying vec2 vU;void main(){vec2 q=abs(vU-.5)*2.;vec2 e=max(q-vec2(.90,.72),0.)/vec2(.10,.28);if(length(e)>1.)discard;vec2 u=vec2(1.-vU.x,vU.y);vec3 c=texture2D(map,uRect.xy+u*uRect.zw).rgb;float rim=smoothstep(.80,1.,length(e));gl_FragColor=vec4(c*vec3(.80,.86,.90)*(1.-rim*.8),1.);}` });
-Object.assign(TB, { COMMON, sharpPass, U, NL, noiseTexture, hideTexture, terrainMat, foliageMat, propMat, deerMat, skyMat, flakeMat, cabMat, glassMat, volumePass, fogPass, copyPass, downPass, upPass, finalPass, screenMat, mirrorMat });
+Object.assign(TB, { COMMON, sharpPass, U, NL, noiseTexture, hideTexture, terrainMat, foliageMat, propMat, deerMat, skyMat, flakeMat, cabMat, glassMat, volumePass, fogPass, motionPass, glareMat, copyPass, downPass, upPass, finalPass, screenMat, mirrorMat });
 }

@@ -99,7 +99,11 @@ const SIDEF = `void main(){vec2 px=toPx(vP);bool ahead=toCam(vP-HOME).z<-.10;vec
 #if SIDE==1
   w=smoothstep(-250.,-170.,px.y)*smoothstep(566.,548.,px.y)*smoothstep(462.,446.,px.y+max(px.x-330.,0.)*.12);A=px.y>-240.&&px.y<446.&&px.x>Lp+90.?da:smoothstep(-1.5,1.5,px.x-Lp);
 #elif SIDE==2
-  w=ahead?smoothstep(-110.,20.,px.x)*smoothstep(316.,296.,px.x)*smoothstep(872.,850.,px.y)*smoothstep(-4.,4.,px.y-(608.-.2465*px.x)):0.;
+  w=ahead?smoothstep(-70.,30.,px.x)*smoothstep(316.,296.,px.x)*smoothstep(872.,850.,px.y)*smoothstep(-4.,4.,px.y-(608.-.2465*px.x)):0.;
+#endif
+#if SIDE==2
+  // further back the modelled door takes over
+  if(!ahead||px.x<-70.)discard;
 #endif
   if(uMask>.5){if(A<.99)discard;gl_FragColor=vec4(0.);return;}A=edge(A);if(A<.01)discard;
   vec3 near=textureLod(uDash,(vec2(clamp(px.x,40.,280.),uSize.y-clamp(px.y,SIDE==1?40.:640.,SIDE==1?400.:840.)-uPad.y)+vec2(uPad.x,0.))/uSize,5.5).rgb;
@@ -109,7 +113,7 @@ const SIDEF = `void main(){vec2 px=toPx(vP);bool ahead=toCam(vP-HOME).z<-.10;vec
 #if SIDE==2
   // door top catches light, the pocket under the armrest does not
   ao*=mix(1.,.35,smoothstep(1.17,1.02,vP.y))*mix(.55,1.,smoothstep(-.035,-.16,vP.z));
-  float ln=smoothstep(.0035,.0015,abs(vP.y-1.243))*(1.-w)*smoothstep(-.86,-.80,vP.z-px.x*0.);raw=mix(raw,vec3(.060),ln);lum=dot(raw,lw);
+  float ln=0.*(1.-w)*smoothstep(-.86,-.80,vP.z-px.x*0.);raw=mix(raw,vec3(.060),ln);lum=dot(raw,lw);
 #endif
   float met=smoothstep(.16,.42,lum)*smoothstep(.62,.30,max(raw.r,max(raw.g,raw.b))-min(raw.r,min(raw.g,raw.b)));vec3 alb=open(mix(raw,vec3(lum)*vec3(1.01,1.,.98),.35+.40*met));
   vec3 Li=lights(vP,N,V,20.,smoothstep(.03,.25,lum)*.7,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),4.);
@@ -128,10 +132,43 @@ const WHEELF = `varying vec2 vU;uniform mat4 uLocal;void main(){vec2 wu=vU;float
   c+=uWarm*uGlow*rim*pow(clamp(1.-dot(N,V),0.,1.),3.)*smoothstep(.0,.35,vP.y-1.239)*.9;
   vec2 pd=abs(wl);float pod=step(.225,pd.x)*step(pd.x,.405)*step(-.036,wl.y)*step(wl.y,.082);c+=pod*smoothstep(.55,.80,min(w.r,w.b))*uGlow*vec3(.34,.37,.42);
   gl_FragColor=vec4(c,A);}`;
+// work gloves and jacket sleeves: grain, seams and folds belong to the part, so they ride along with it
+const VSQ = VS.replace('varying vec2 vU;', 'varying vec2 vU;varying vec3 vQ,vM;').replace('vU=uv;', 'vU=uv;vQ=position;vM=normal;');
+const GLOVEF = `varying float vO;varying vec3 vQ,vM;uniform mat4 uLocal;uniform float uSg;
+void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP),N=normalize(vN),M=normalize(vM);if(!gl_FrontFacing){N=-N;M=-M;}vec3 q=vec3(vQ.x*uSg,vQ.yz),alb;float ao=vO,cr=0.,gloss=20.,shine=.75;
+#ifdef SLEEVE
+  // waxed canvas
+  float a=atan(vQ.z,vQ.x);vec2 w=vec2(a*42.,vQ.y*265.)*2.2;vec2 f=fwidth(w);float k=smoothstep(1.6,.5,max(f.x,f.y));vec2 t=sin(w*3.14159);float weave=t.x*t.y;float wear=texture2D(uNz,vec2(a*.35,vQ.y*1.3)).r-.5;
+  alb=vec3(.0118,.0124,.0138)*(1.+wear*.7+weave*.22*k);vec4 cn=texture2D(uNz,vec2(a*.45,vQ.y*1.1));N=normalize(N+vec3(cn.g-.5,cn.b-.5,cn.r-.5)*.45+vec3(t.x,t.y,0.)*.10*k);float hem=smoothstep(.0035,.0010,abs(vQ.y-.040));alb*=1.-.55*hem;ao*=.75+.25*smoothstep(-.02,.05,vQ.y);gloss=9.;shine=.10;
+  float st=smoothstep(.0016,.0006,abs(vQ.y-.048))*step(.35,fract(a*20.));alb+=vec3(.035,.036,.036)*st*k;
+#else
+  vec3 h=hide(vQ,M,17.,cr);float wear=texture2D(uNz,vQ.zy*5.+vQ.x*3.).r-.5,scuff=smoothstep(.58,.80,texture2D(uNz,vQ.yz*9.+vQ.x*7.).a);
+  alb=mix(vec3(.0185,.0165,.0152),vec3(.0430,.0375,.0330),scuff*.55)*(1.+wear*.7);vec4 c1=texture2D(uNz,vQ.zy*4.3+vQ.x*2.),c2=texture2D(uNz,vQ.yz*11.+vQ.x*6.);N=normalize(N+mat3(uLocal)*(vec3(c1.g-.5,c1.b-.5,c1.r-.5)*.55+vec3(c2.g-.5,c2.b-.5,c2.a-.5)*.40)*(1.+wear));
+  // three raised lines on the back of the hand, a welt round the thumb, and the cuff
+  float back=smoothstep(.030,.036,q.x)*smoothstep(-.006,.006,q.z)*smoothstep(.074,.062,q.z);float ln=1e3;for(int i=-1;i<=1;i++){float y0=float(i)*.0205+.004-(q.z-.01)*(.16+float(i)*-.10);ln=min(ln,abs(q.y-y0));}
+  float dash=step(.32,fract(q.z*190.));float seam=smoothstep(.0011,.0004,ln)*back,ridge=smoothstep(.0045,.0008,ln)*back;float md=dot(q-vec3(.056,-.034,.083),vec3(.246,-.443,.862));float cf=smoothstep(.0012,.0004,abs(md-.006))*step(.32,fract(atan(q.y+.04,q.x-.056)*9.));
+  float bind=smoothstep(.010,.012,md);alb=mix(alb,vec3(.0165,.0160,.0160),bind);alb=mix(alb,vec3(.115,.110,.100),max(seam*dash,cf)*.8);ao*=1.-.35*(ridge-seam)-.35*smoothstep(.003,.0,abs(md-.011));N=normalize(N-mat3(uLocal)*h*(.75+wear)*(1.-bind*.6));ao*=1.-cr*.30;
+#endif
+  vec3 Li=lights(vP,N,V,gloss,shine,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),4.);vec3 c=alb*Li*1.5+env(R,4.4)*(.012+.10*fr)*ao;gl_FragColor=vec4(c,1.);}`;
 // everything the photo never saw
-const SHELLF = `varying float vO;uniform vec3 uC;uniform float uR,uM,uG,uFab;void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP),N=normalize(vN);float ao=vO*mix(vO,1.,.35),cr=0.;vec3 G=N,alb=uC;float wear=texture2D(uNz,(abs(G.x)>.6?vP.zy:abs(G.y)>.6?vP.xz:vP.xy)*3.1).r-.5;
+const SHELLF = `varying float vO;uniform vec3 uC;uniform float uR,uM,uG,uFab;
+#ifdef SEAT
+// sewn leather: a seam is a valley with a row of thread either side. x how deep, y which way it slopes, z thread
+vec3 sew(float d,float along){float a=abs(d),th=smoothstep(.0011,.0005,abs(a-.0062))*step(.30,fract(along*125.));return vec3(exp(-a*a/.00003),-sign(d)*smoothstep(.0,.004,a)*exp(-a*a/.00012),th);}
+#endif
+void main(){
+#ifdef CLIPPED
+  if(toCam(vP-HOME).z<-.10&&toPx(vP).x>-70.)discard;
+#endif
+  if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP),N=normalize(vN);float ao=vO*mix(vO,1.,.35),cr=0.;vec3 G=N,alb=uC;float wear=texture2D(uNz,(abs(G.x)>.6?vP.zy:abs(G.y)>.6?vP.xz:vP.xy)*3.1).r-.5;
   if(uG>0.){vec3 h=hide(vP,G,26.,cr);N=normalize(N-h*uG*(1.5+wear));ao*=1.-cr*.30*uG;alb*=1.+wear*.25;}
   if(uFab>0.){float w=h12(floor((abs(G.y)>.5?vP.xz:abs(G.x)>.5?vP.zy:vP.xy)*900.));alb*=.88+.24*w+.2*wear;}
+#ifdef SEAT
+  float mid=vP.z<.36?.5:abs(vP.x)<.23?0.:.46,sx=abs(vP.x)-mid,bw=vP.z<.36?.142:.128,near=smoothstep(.0014,.0004,max(fwidth(vP.x),max(fwidth(vP.y),fwidth(vP.z))));bool sit=vP.y<.955&&G.y>.35,rest=vP.y>.90&&vP.y<1.505&&abs(G.z)>.45;
+  if(sit||rest){float u=sit?vP.z:vP.y,zz=sit?.118:.122;vec3 s1=sew(abs(sx)-bw,u);float in_=smoothstep(bw,bw-.004,abs(sx)),row=(fract(u/zz+.18)-.5)*zz;vec3 s2=sew(row,vP.x)*in_*(rest&&G.z>.0?0.:1.);if(rest&&G.z>0.){s1*=0.;in_=0.;}
+    float pad=in_*sin((row/zz+.5)*3.14159);vec3 ax=vec3(1.,0.,0.)*sign(sx),ay=sit?vec3(0.,0.,1.):vec3(0.,1.,0.);N=normalize(N+ax*s1.y*.55+ay*(s2.y*.55-(row/zz)*.34*in_)+ax*(sx*sign(sx)/bw-.5)*0.);ao*=(1.-.72*s1.x)*(1.-.62*s2.x)*(.86+.14*pad);
+    vec2 pf=vec2(vP.x,u)*vec2(150.);pf.x+=.5*step(.5,fract(pf.y*.5));float hole=smoothstep(.24,.14,length(fract(pf)-.5))*in_*step(.010,abs(row))*step(abs(sx),bw-.012)*near;alb*=1.-.75*hole;ao*=1.-.4*hole;alb=mix(alb,vec3(.105,.103,.098),max(s1.z,s2.z)*.75*near);}
+#endif
   float sh=1.-uR;vec3 Li=lights(vP,N,V,mix(6.,60.,sh*sh),sh*.5,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),5.);vec3 F0=mix(vec3(.04),alb,uM);
   vec3 c=alb*(1.-uM*.6)*Li*1.1+env(R,mix(5.2,2.6,sh))*(F0*mix(1.,2.2,uM)+(1.-F0)*fr*.35*sh)*sh*ao;gl_FragColor=vec4(c,1.);}`;
 // rear-view mirror: matte housing, slim gloss bezel with its three buttons, and glass that reflects the back window
@@ -182,8 +219,8 @@ const WIPF = OUTSIDE + `varying vec2 vU;varying float vB,vS;uniform float uSolid
   gl_FragColor=vec4(c,uSolid);}`;
 // dotted border baked into the glass, and the dash faintly mirrored in it
 const PANEF = `varying vec3 vQ;void main(){if(uMask>.5)discard;float top=(1.7060-vP.y)*1.8,xw=(vP.x<0.?.918:.868)-(vP.y-1.33)*.385;float d=min(top,xw-abs(vP.x));if(d<-.03)discard;vec2 g=vec2(vP.x,(vP.y-1.33)*1.8)*170.;float dots=smoothstep(.04,-.04,length(fract(g)-.5)-.60*smoothstep(.036,.008,d));float a=max(dots*step(d,.036),smoothstep(.010,.006,d));
-  vec3 add=vec3(0.);vec2 px=toPx(vP);if(px.y<430.&&px.x>280.){vec2 r=vec2((px.x-895.)*.86+895.,640.+(330.-px.y)*1.05);vec2 q=(r-vec2(${CL[0]}.,${CL[1]}.))/vec2(${CL[2]}.,${CL[3]}.);if(IN(q)){vec4 t=textureLod(uClus,vec2(q.x,1.-q.y),2.2);add+=t.rgb*t.a*.012;}
-    vec2 k=(r-vec2(${DIC[0]}.,${DIC[1]}.))/vec2(${DIC[2]}.,${DIC[3]}.);if(IN(k))add+=textureLod(uDic,vec2(k.x,1.-k.y),2.5).rgb*.014;vec2 s=(vec2((px.x-1590.)*.86+1590.,575.+(330.-px.y)*1.05)-vec2(${SCR[0]},${SCR[1]}.))/vec2(${SCR[2]}.,${SCR[3]}.);if(IN(s))add+=textureLod(uScr,vec2(s.x,1.-s.y),2.5).rgb*.020;}
+  vec3 add=vec3(0.);vec2 px=toPx(vP);if(px.y<430.&&px.x>280.){vec2 r=vec2((px.x-895.)*.86+895.,640.+(330.-px.y)*1.05);vec2 q=(r-vec2(${CL[0]}.,${CL[1]}.))/vec2(${CL[2]}.,${CL[3]}.);if(IN(q)){vec4 t=textureLod(uClus,vec2(q.x,1.-q.y),4.);add+=t.rgb*t.a*.010;}
+    vec2 k=(r-vec2(${DIC[0]}.,${DIC[1]}.))/vec2(${DIC[2]}.,${DIC[3]}.);if(IN(k))add+=textureLod(uDic,vec2(k.x,1.-k.y),4.6).rgb*.011;vec2 s=(vec2((px.x-1590.)*.86+1590.,575.+(330.-px.y)*1.05)-vec2(${SCR[0]},${SCR[1]}.))/vec2(${SCR[2]}.,${SCR[3]}.);if(IN(s))add+=textureLod(uScr,vec2(s.x,1.-s.y),5.).rgb*.012;}
   gl_FragColor=vec4(vec3(.0011)*a+add*uGlow*(1.-a),a);}`;
 TB.makeCab = async function () {
   const Q = window.PHOTO, [dash, dashA, wheel, wheelA] = await Promise.all([image(Q.dash, true), image(Q.dashA, false, 1), image(Q.wheel, true), image(Q.wheelA, false, 1)]); Q.dash = Q.dashA = Q.wheel = Q.wheelA = '';
@@ -238,7 +275,7 @@ TB.makeCab = async function () {
   put(H.wheel(WS), make(WHEELF, { local: steerM })).name = 'wheel';
 
   // ---------- the modelled cab around it ----------
-  const shell = (c, o = {}) => make(SHELLF, { local: o.local, side: o.side ?? THREE.FrontSide, alphaToCoverage: false, u: { uC: { value: new THREE.Vector3(...c) }, uR: { value: o.r ?? .6 }, uM: { value: o.m || 0 }, uG: { value: o.g || 0 }, uFab: { value: o.fab || 0 } } });
+  const shell = (c, o = {}) => make(SHELLF, { local: o.local, def: o.def, side: o.side ?? THREE.FrontSide, alphaToCoverage: false, u: { uC: { value: new THREE.Vector3(...c) }, uR: { value: o.r ?? .6 }, uM: { value: o.m || 0 }, uG: { value: o.g || 0 }, uFab: { value: o.fab || 0 } } });
   const LOOK = { BlackPlastic: [[.0075, .0075, .008], { r: .72, g: .25 }], BlackGloss: [[.005, .005, .006], { r: .2 }], Under: [[.003, .003, .003], { r: 1 }], Chrome: [[.20, .205, .215], { m: 1, r: .26 }], Trim: [[.085, .085, .09], { m: .9, r: .40 }], Dash: [[.0095, .0095, .010], { r: .55, g: .6 }], DashSoft: [[.0105, .0104, .0108], { r: .57, g: .7 }], Leather: [[.011, .0108, .0108], { r: .48, g: .55 }], Seat: [[.0150, .0150, .0155], { r: .5, g: .7 }], Headliner: [[.025, .0243, .024], { r: 1, fab: 1 }], Carpet: [[.007, .007, .0075], { r: 1, fab: 1 }], Button: [[.009, .009, .010], { r: .45 }], Lit: [[.05, .06, .07], { r: .5 }] };
   const EXT = { Paint: { c: [.2, .008, .012], r: .3, coat: 1, ext: 1 }, BlackPlastic: { c: [.010, .010, .011], r: .6, ext: 0 }, Under: { c: [.004, .004, .004], r: 1, ext: 0 } };
   const T = window.SHELL, buf = Uint8Array.from(atob(T.data), (c) => c.charCodeAt(0)).buffer, pad = (n) => (n + 3) & ~3; T.data = '';
@@ -246,10 +283,20 @@ TB.makeCab = async function () {
   for (const p of T.parts) { let o = p.o; const pos = new Int16Array(buf, o, p.nv * 3); o = pad(o + p.nv * 6); const nor = new Int8Array(buf, o, p.nv * 4); o += p.nv * 4; const ao = new Uint8Array(buf, o, p.nv); o = pad(o + p.nv); const ix = p.w === 4 ? new Uint32Array(buf, o, p.ni) : new Uint16Array(buf, o, p.ni);
     const g = new THREE.BufferGeometry(), f = new Float32Array(p.nv * 3), n = new Float32Array(p.nv * 3), a = new Float32Array(p.nv); for (let i = 0; i < p.nv; i++) { for (let k = 0; k < 3; k++) { f[i * 3 + k] = pos[i * 3 + k] * T.scale; n[i * 3 + k] = nor[i * 4 + k] / 127; } a[i] = ao[i] / 255; } g.setAttribute('position', new THREE.BufferAttribute(f, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('aAO', new THREE.BufferAttribute(a, 1)); g.setIndex(new THREE.BufferAttribute(ix, 1));
     if (p.g === 'out') { const m = new THREE.Mesh(g, TB.cabMat(EXT[p.m])); m.frustumCulled = false; m.layers.set(1); m.name = 'out:' + p.m; root.add(m); if (p.m === 'Paint') m.material.uniforms.uC.value = out.paint; continue; }
-    if (p.g === 'mir') continue; put(g, shell(...(LOOK[p.m] || LOOK.Dash)), MOVE[p.g]).name = p.g + ':' + p.m; }
+    if (p.g === 'mir') continue; const [c, k] = LOOK[p.m] || LOOK.Dash, tri = (keep) => { const o = []; for (let i = 0; i < ix.length; i += 3) if ([0, 1, 2].every((q) => { const v = ix[i + q] * 3; return keep(f[v], f[v + 1], f[v + 2]); })) o.push(ix[i], ix[i + 1], ix[i + 2]); return o; };
+    if (p.g === 'in' && p.m !== 'Headliner' && p.m !== 'Seat') { // the driver's door is the passenger's, seen in a mirror; its handle comes from the photo
+      const o = tri((x, y, z) => x > .70 && z > -1.09 && z < -.018 && y < 1.36 && !(p.m === 'Chrome' && y > 1.3) && !(z < -.73 && x < .865 && y > 1.01 && y < 1.26 && p.m !== 'Dash' && p.m !== 'DashSoft') && !(z < -.40 && y > 1.16 && y < 1.22 && (p.m === 'Chrome' || p.m === 'Under')));
+      if (o.length) { const m = g.clone(), a = m.attributes.position.array, b = m.attributes.normal.array; const sill = (z) => { const p = 1.331 + .19 * (z + .629), q = 1.351; return -.02 * Math.log(Math.exp(-p / .02) + Math.exp(-q / .02)); }, up = m.attributes.aAO.array; for (let i = 0; i < a.length; i += 3) { const y = a[i + 1], t = TB.ss(1.16, 1.33, y); a[i] = -a[i] - .034 * TB.ss(1.06, 1.22, y); a[i + 1] += (sill(a[i + 2]) + .004 - 1.352) * t; b[i] = -b[i]; const hole = a[i + 2] < -.36 && y > 1.12 && y < 1.26 ? 1 : 0; up[i / 3] = TB.mix(up[i / 3], 1, Math.max(t * .85, hole * .9)); } for (let i = 0; i < o.length; i += 3) { const t = o[i]; o[i] = o[i + 1]; o[i + 1] = t; } m.setIndex(o); put(m, shell(c.map((v) => v * 1.35), { ...k, def: '#define CLIPPED\n' })).name = 'doorL:' + p.m; } }
+    if (p.m === 'Under' && p.g === 'in') { const bad = (x, y) => y > .919 && y < .948 && Math.abs(x) > .57 && Math.abs(x) < .68, o = []; for (let i = 0; i < ix.length; i += 3) { const v = ix[i] * 3; if (!bad(f[v], f[v + 1])) o.push(ix[i], ix[i + 1], ix[i + 2]); } g.setIndex(o); }
+    put(g, shell(c, p.m === 'Seat' ? { ...k, def: '#define SEAT\n' } : k), MOVE[p.g]).name = p.g + ':' + p.m; }
   { const g = new THREE.BoxGeometry(1.84, .75, 2.30); g.translate(0, .955, .02); put(g, shell([.008, .008, .0085], { r: 1, fab: 1, side: THREE.BackSide })).name = 'tub'; }
   put(H.header(), shell([.025, .0243, .024], { r: 1, fab: 1, side: THREE.DoubleSide })).name = 'header';
   { const g = new THREE.TorusGeometry(.450 * WS, .0170, 18, 110); g.scale(1, 1, .86); g.translate(0, 0, -.003); put(g, shell([.0095, .0095, .0098], { r: .5, g: .5, local: steerM })).name = 'rimBack'; const h = new THREE.CylinderGeometry(.075, .045, .07, 40, 1); h.rotateX(Math.PI / 2); h.translate(0, -.006, -.066); put(h, shell([.007, .007, .007], { r: .8, local: steerM })).name = 'hubBack'; }
+  // the driver's hands: each holds its place on the rim until the wheel has turned too far for the arm, then lets it slide through
+  const HR = .4495 * WS, { g: hg, wrist: WR } = H.hand(TB.R.level > 1 ? .0032 : .0025), lg = hg.clone(); { const f = (k) => { const a = lg.attributes[k].array; for (let i = 0; i < a.length; i += 3) a[i] = -a[i]; }; f('position'); f('normal'); const a = lg.index.array; for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; } }
+  const hands = [-1, 1].map((sg) => { const M = { value: new THREE.Matrix4() }, A = { value: new THREE.Matrix4() }, u = { uSg: { value: sg } }, m = put(sg < 0 ? lg : hg, make(GLOVEF, { vs: VSQ, local: M, alphaToCoverage: false, u })), s = put(H.sleeve(sg * 4 + 5), make(GLOVEF, { vs: VSQ, def: '#define SLEEVE\n', local: A, alphaToCoverage: false, u })); m.name = 'hand' + sg; s.name = 'sleeve' + sg; return { sg, M, A, m, s, w: new THREE.Vector3(WR[0] * sg, WR[1], WR[2]), el: new THREE.Vector3(-.435 + sg * .285, 1.015, -.075), at: sg < 0 ? -.20 : .24 }; });
+  const hv = new THREE.Vector3(), hx = new THREE.Vector3(), hy = new THREE.Vector3(), hz = new THREE.Vector3(), hm = new THREE.Matrix4(); out.showHands = (on) => { for (const h of hands) h.m.visible = h.s.visible = !!on; };
+  const grip = (a) => { for (const h of hands) { const lim = 1.02, r = lim * Math.tanh(a / lim) * (1 + .10 * h.sg * Math.sign(a)); h.M.value.copy(tilt).multiply(hm.makeRotationZ(h.at - r)).multiply(hm.makeTranslation(h.sg * HR, 0, 0)); hv.copy(h.w).applyMatrix4(h.M.value); hy.copy(h.el).sub(hv); const L = hy.length(); hy.normalize(); hz.set(0, 0, 1).addScaledVector(hy, -hy.z).normalize(); hx.crossVectors(hy, hz); hv.addScaledVector(hy, -.022); h.A.value.makeBasis(hx, hy.multiplyScalar(L + .05), hz).setPosition(hv); } };
   { // rear-view mirror: aimed so the driver looks out through the middle of the back glass
     const C = new THREE.Vector3(-.112, 1.645, -.722), to = new THREE.Vector3(0, 1.575, 1.12).sub(C).normalize(), n = to.add(out.eye.clone().sub(C).normalize()).normalize(), M = new THREE.Matrix4().lookAt(n, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).setPosition(C);
     put(H.mirror(), make(MIRF, { alphaToCoverage: false, u: { uMN: { value: n }, uMC: { value: C } } }), M).name = 'mirrorFace'; }
@@ -276,7 +323,7 @@ TB.makeCab = async function () {
   out.mask = (on) => { U2.uMask.value = on ? 1 : 0; for (const w of wipers) w.visible = !on; for (const c of cabin.children) c.material.colorWrite = !on; };
   // only the few lamps near enough to light the cab are worth shading
   out.lamps = (pos, col) => { const o = pos.map((p, i) => [p.lengthSq(), i]).sort((a, b) => a[0] - b[0]); for (let k = 0; k < 3; k++) { const [d, i] = o[k]; U2.uKP.value[k].copy(pos[i]); U2.uKC.value[k].copy(col[i]).multiplyScalar(1 - TB.ss(500, 1100, d)); } };
-  const rz = new THREE.Matrix4(); out.steer = (a) => { steerM.value.copy(tilt).multiply(rz.makeRotationZ(-a)); }; out.steer(0);
+  const rz = new THREE.Matrix4(); out.steer = (a) => { steerM.value.copy(tilt).multiply(rz.makeRotationZ(-a)); grip(a); }; out.steer(0);
   const SHOW = { tach: 6.15, speed: 143 }; out.setGauges = (s) => { const n = U2.uNd.value, f = (k) => { const r = RNG[k]; return (-SW + 2 * SW * TB.clamp((s[k] - r[0]) / (r[1] - r[0]), -.03, 1.03)) * D2R; }; n[0] = at.tach(Math.min(SHOW.tach, s.rpm / 1000)); n[1] = at.speed(Math.min(SHOW.speed, s.mph)); Object.keys(SMALL).forEach((k, i) => { n[i + 2] = f(k); }); };
   let dicKey = '', scrKey = ''; const type = (c, t, x, y, s, col = WHITE, w = 600, al = 'center') => { c.fillStyle = col; c.font = `${w} ${s}px ${F}`; c.textAlign = al; c.textBaseline = 'middle'; c.fillText(t, x, y + s * .06); };
   out.drawDIC = (s) => {
