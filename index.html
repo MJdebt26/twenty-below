@@ -88,7 +88,8 @@ kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2p
   <div class="row"><label for="v1">Sound</label><output></output><input id="v1" type="range" min="0" max="100" data-o="vol.master" data-m="100" data-s="%"></div>
   <div class="row"><label for="v2">Engine</label><output></output><input id="v2" type="range" min="0" max="100" data-o="vol.engine" data-m="100" data-s="%"></div>
   <div class="row"><label for="v3">Road and wind</label><output></output><input id="v3" type="range" min="0" max="100" data-o="vol.road" data-m="100" data-s="%"></div>
-  <div class="row"><label for="v4">Radio</label><output></output><input id="v4" type="range" min="0" max="100" data-o="vol.radio" data-m="100" data-s="%"></div>
+  <div class="row"><span>Radio station</span><div class="seg" id="setR"><button data-v="-1">Off</button><button data-v="0">98.1</button><button data-v="1">103.4</button></div></div>
+  <div class="row"><label for="v4">Radio volume</label><output></output><input id="v4" type="range" min="0" max="100" data-o="vol.radio" data-m="100" data-s="%"></div>
   <div class="row"><label for="song">Play your own song on the radio</label><input id="song" type="file" accept="audio/*" style="grid-column:1/-1;font-size:16px;max-width:100%"></div>
   <div class="kk"><span><kbd>W</kbd><kbd>S</kbd>Gas and brake</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>H</kbd>High beams</span><span><kbd>L</kbd>Cab light</span><span><kbd>F</kbd>2WD or 4WD</span><span><kbd>T</kbd>StabiliTrak</span><span><kbd>O</kbd>Change station</span><span><kbd>B</kbd>Horn</span><span><kbd>Q</kbd><kbd>E</kbd>Shift down, up</span><span><kbd>G</kbd>Automatic or manual</span><span><kbd>C</kbd>Hold to zoom</span><span><kbd>R</kbd>Back on the road</span><span><kbd>U</kbd>Hide readouts</span><span><kbd>M</kbd>Mute</span></div>
   <button class="btn go" id="closeSet" style="width:100%">Done</button></div></section>

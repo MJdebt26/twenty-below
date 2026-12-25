@@ -324,12 +324,13 @@ const glassMat = () => world({
   uniforms: { ...TB.cabU, uSrc: { value: null }, uDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uCam: { value: new THREE.Vector2(.04, 900) }, uWipe: { value: new THREE.Vector3(9, 9, 1.3) }, uWet: { value: .6 }, uCrack: { value: 0 }, uHit: { value: new THREE.Vector2(0, .4) }, uSpeed: { value: 0 } },
   vertexShader: `varying vec3 vP,vN;varying float vZ;void main(){vP=position;vN=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);vZ=gl_Position.w;}`,
   fragmentShader: `uniform sampler2D uSrc,uDepth;uniform vec2 uRes,uCam,uHit;uniform vec3 uWipe,uCamT;uniform float uWet,uCrack,uSpeed;uniform vec3 uBounce;varying vec3 vP,vN;varying float vZ;
-const float PMAX=1.72;
-float since(vec2 g,vec2 piv){vec2 r=g-piv;float l=length(r);float ph=atan(r.y,r.x);if(l<.142||l>.698||ph<.03||ph>PMAX)return 1e3;
+// where each blade turns round: chosen so the two stand parallel as the driver sees them
+const vec2 PA=vec2(-.56,-.050),PB=vec2(.12,-.055);const float MA=${TB.WIPE[0]},MB=${TB.WIPE[1]};
+float since(vec2 g,vec2 piv,float PMAX){vec2 r=g-piv;float l=length(r);float ph=atan(r.y,r.x);if(l<.142||l>.698||ph<.03||ph>PMAX)return 1e3;
   float up=acos(clamp(1.-2.*(ph-.03)/(PMAX-.03),-1.,1.))/3.14159*uWipe.z*.5,dn=uWipe.z-up;float t=uWipe.x;  // time in this cycle, cycle length, sweep length
   if(t>dn)return t-dn;if(t>up)return t-up;return t+uWipe.y-dn;}
 // what the moving blade does to the glass around it: x slush carried in front, y fresh water behind, z the ridge left at the edge of the fan
-vec3 blade(vec2 g,vec2 piv){vec2 r=g-piv;float l=length(r),a=atan(r.y,r.x),n=texture2D(uNz,vec2(l*6.,piv.x+.3)).r,n2=texture2D(uNz,g*14.).a;vec3 o=vec3(0.);
+vec3 blade(vec2 g,vec2 piv,float PMAX){vec2 r=g-piv;float l=length(r),a=atan(r.y,r.x),n=texture2D(uNz,vec2(l*6.,piv.x+.3)).r,n2=texture2D(uNz,g*14.).a;vec3 o=vec3(0.);
   float in1=smoothstep(.135,.155,l)*smoothstep(.705,.690,l);
   if(uWipe.x<uWipe.z){float w=uWipe.x/uWipe.z*6.28318,p=.03+(PMAX-.03)*.5*(1.-cos(w)),s=sin(w),d=(a-p)*sign(s)*l;float k=min(1.,abs(s)*1.6)*in1*step(-.3,a);
     float wd=(.007+.017*n*n)*(.4+.6*smoothstep(0.,.6,w>3.14159?w-3.14159:w));o.x=smoothstep(wd,wd*.35,d)*step(.0,d)*k*(.55+.45*n2);o.y=smoothstep(-.16,0.,d)*step(d,0.)*k;}
@@ -344,10 +345,10 @@ void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz
   if(dz<vZ-.012)discard;
   vec3 base=texture2D(uSrc,uv).rgb;bool ws=vN.z<-.35&&vP.z<-.45;vec3 c=base;
   if(ws&&abs(vP.x)>.955-(vP.y-1.33)*.385)discard;
-  if(ws){vec2 g=vec2(vP.x,(vP.y-1.33)*1.80);float cl=min(since(g,vec2(-.56,-.050)),since(g,vec2(.12,-.055)));
+  if(ws){vec2 g=vec2(vP.x,(vP.y-1.33)*1.80);float cl=min(since(g,PA,MA),since(g,PB,MB));
     float edgeY=min(g.y+.40,.80-g.y),edgeX=(g.x<0.?1.02:1.10)-(vP.y-1.33)*.26-abs(g.x);float edge=min(edgeY,edgeX);
     float n=texture2D(uNz,g*2.2).r,n2=texture2D(uNz,g*9.).a;
-    vec3 d1=drops(g,17.,1.,cl,9.),d2=drops(g+.31,34.,7.,cl,6.);
+    vec3 d1=drops(g,25.,1.,cl,9.),d2=drops(g+.31,34.,7.,cl,6.);
 #if LITE<2
     vec3 d3=drops(g+.77,70.,13.,cl,4.);
 #else
@@ -357,9 +358,9 @@ void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz
     vec2 off=-(d1.xy*.085+d2.xy*.055+d3.xy*.030);float m=max(max(d1.z,d2.z),d3.z);
     // thin smear just behind the blade
     float film=exp(-cl*2.6)*step(cl,50.);float streak=texture2D(uNz,vec2(length(g-vec2(g.x<.05?-.56:.12,-.05))*9.,.3)).r;off+=vec2(n2-.5,n-.5)*film*.012*streak;
-    c=texture2D(uSrc,uv+off*vec2(uRes.y/uRes.x,1.)).rgb;
+    c=mix(base,texture2D(uSrc,uv+off*vec2(uRes.y/uRes.x,1.)).rgb,max(smoothstep(.0,.45,m),min(film*2.,1.)));
     if(m>.02){c=c*(.80+.25*m)+base*.05;float hl=max(dot(normalize(vec3(d1.xy+d2.xy+d3.xy,.6)),normalize(vec3(-.3,.7,.6))),0.);c+=(uAmb*1.5+uBounce*.12)*pow(hl,12.)*.5;}
-    vec3 b1=blade(g,vec2(-.56,-.050)),b2=blade(g,vec2(.12,-.055));float slush=max(b1.x,b2.x),fresh=max(b1.y,b2.y);float ridge=max(b1.z,b2.z)*step(100.,cl);
+    vec3 b1=blade(g,PA,MA),b2=blade(g,PB,MB);float slush=max(b1.x,b2.x),fresh=max(b1.y,b2.y);float ridge=max(b1.z,b2.z)*step(100.,cl);
     if(fresh>.01){vec2 sm=vec2(n2-.5,texture2D(uNz,g*vec2(23.,31.)).r-.5)*fresh;c=mix(c,texture2D(uSrc,uv+sm*.022).rgb,.75);c+=(uBounce*.020+uAmb*.35)*fresh*fresh*smoothstep(.45,.7,streak);}
     float ice=max(slush*.85,ridge*.75);if(ice>.01){float gr=texture2D(uNz,g*37.).a;vec3 thru=texture2D(uSrc,uv+(vec2(gr,n2)-.5)*.035).rgb;c=mix(c,thru*(.45+.35*gr)+(uBounce*.075+uAmb*1.5+uAur*.2)*(.35+gr),ice);}
     // haze and frost the blades never reach
@@ -402,8 +403,8 @@ void main(){vec3 c=texture2D(uSrc,vUv).rgb;float z=texture2D(uDepth,vUv).r;float
 const copyPass = (u) => pass(`uniform sampler2D uSrc;void main(){gl_FragColor=texture2D(uSrc,vUv);}`, u);
 // enlarge with a smooth curve, then put a little edge back
 const sharpPass = (u) => pass(`uniform sampler2D uSrc;uniform vec2 uPx;uniform float uK;
-void main(){vec3 c=texture2D(uSrc,vUv).rgb;if(uK<.5){gl_FragColor=vec4(c,1.);return;}
-  vec2 s=vUv/uPx-.5,f=fract(s);s-=f;f=f*f*f*(f*(f*6.-15.)+10.);c=mix(c,texture2D(uSrc,(s+f+.5)*uPx).rgb,.5);
+void main(){vec3 c=texture2D(uSrc,vUv).rgb;if(uK<.01){gl_FragColor=vec4(c,1.);return;}
+  vec2 s=vUv/uPx-.5,f=fract(s);s-=f;f=f*f*f*(f*(f*6.-15.)+10.);c=mix(c,texture2D(uSrc,(s+f+.5)*uPx).rgb,uK*.6);
   vec3 l=texture2D(uSrc,vUv-vec2(uPx.x,0.)).rgb,r=texture2D(uSrc,vUv+vec2(uPx.x,0.)).rgb,d=texture2D(uSrc,vUv-vec2(0.,uPx.y)).rgb,t=texture2D(uSrc,vUv+vec2(0.,uPx.y)).rgb;
   vec3 lo=min(c,min(min(l,r),min(d,t))),hi=max(c,max(max(l,r),max(d,t)));gl_FragColor=vec4(clamp(c+(c-(l+r+d+t)*.25)*.55,lo,hi),1.);}`, u);
 const downPass = (u) => pass(`uniform sampler2D uSrc;uniform vec2 uPx;uniform float uFirst;
@@ -412,18 +413,26 @@ void main(){vec3 c=s(vec2(0.))*.25+(s(vec2(-1.,-1.))+s(vec2(1.,-1.))+s(vec2(-1.,
 const upPass = (u) => pass(`uniform sampler2D uSrc,uAdd;uniform vec2 uPx;uniform float uW;
 void main(){vec3 c=texture2D(uSrc,vUv).rgb*4.;c+=(texture2D(uSrc,vUv+vec2(1.,0.)*uPx).rgb+texture2D(uSrc,vUv-vec2(1.,0.)*uPx).rgb+texture2D(uSrc,vUv+vec2(0.,1.)*uPx).rgb+texture2D(uSrc,vUv-vec2(0.,1.)*uPx).rgb)*2.;
  c+=texture2D(uSrc,vUv+uPx).rgb+texture2D(uSrc,vUv-uPx).rgb+texture2D(uSrc,vUv+vec2(1.,-1.)*uPx).rgb+texture2D(uSrc,vUv+vec2(-1.,1.)*uPx).rgb;gl_FragColor=vec4(c/16.*uW+texture2D(uAdd,vUv).rgb,1.);}`, u);
-const finalPass = (u) => pass(`uniform sampler2D uSrc,uBl;uniform vec2 uRes;uniform float uExp,uCrash,uFade,uBlur;
+const finalPass = (u) => pass(`uniform sampler2D uSrc,uBl;uniform vec2 uRes;uniform float uExp,uCrash,uFade,uBlur,uSh;
 vec3 aces(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
-void main(){vec2 q=vUv-.5;float r2=dot(q,q);vec3 c;vec2 ca=q*r2*.0045;
+void main(){vec2 q=vUv-.5;float r2=dot(q,q);vec3 c;vec2 ca=q*r2*.0016;
   c=vec3(texture2D(uSrc,vUv+ca).r,texture2D(uSrc,vUv).g,texture2D(uSrc,vUv-ca).b);
   if(uBlur>.01){vec3 b=vec3(0.);for(int i=0;i<12;i++){float a=float(i)*2.4+ign(gl_FragCoord.xy)*6.28;float r=sqrt(float(i)+.5)*.0052*uBlur;b+=min(texture2D(uSrc,vUv+vec2(cos(a),sin(a)*uRes.x/uRes.y)*r).rgb,vec3(8.));}c=mix(c,b/12.,min(uBlur,1.));}
+  // bring fine edges back: print on the gauges, stitching, trim
+  vec2 o=1./uRes;vec3 nb=(min(texture2D(uSrc,vUv+vec2(o.x,0.)).rgb,vec3(4.))+min(texture2D(uSrc,vUv-vec2(o.x,0.)).rgb,vec3(4.))+min(texture2D(uSrc,vUv+vec2(0.,o.y)).rgb,vec3(4.))+min(texture2D(uSrc,vUv-vec2(0.,o.y)).rgb,vec3(4.)))*.25;c+=clamp((c-nb)*uSh*(1.-min(uBlur,1.)),-c*.35,c*.35);
   c+=texture2D(uBl,vUv).rgb*.085;c*=uExp;
   c*=1.-smoothstep(.12,.62,r2)*.55;
   float l=dot(c,vec3(.25,.6,.15));c=mix(c,vec3(l)*vec3(1.25,.72,.66),uCrash*.55);
   c=aces(c);c=pow(c,vec3(1./2.2));c=mix(c,c*c*(3.-2.*c),.18);
-  float g=h12(gl_FragCoord.xy+fract(uT*7.3)*311.)-.5;c+=g*.030*(1.-l*.4);
+  float g=h12(gl_FragCoord.xy+fract(uT*7.3)*311.)-.5;c+=g*.018*(1.-l*.4);
   gl_FragColor=vec4(c*uFade,1.);}`, u);
+// a prop whose legs run: pairs swing about the hip and fold at the knee
+const deerMat = () => { const m = propMat(); m.uniforms.uGait = { value: 0 }; m.uniforms.uRun = { value: 0 }; m.vertexShader = m.vertexShader.replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;uniform float uGait,uRun;').replace('vec3 n=normal;', `vec3 n=normal;if(p.y<.70&&abs(p.x)>.045-.03*step(p.y,.60)&&p.z<.60){float f=p.z<.05?0.:1.,ph=uGait+f*2.5+(p.x>0.?.55:0.),hz=mix(-.335,.45,f);float k=smoothstep(.70,.56,p.y),a=sin(ph)*uRun*k*.85,kn=max(cos(ph),0.)*uRun*smoothstep(.45,.38,p.y)*1.15*(f>.5?-1.:1.);
+    vec2 q=vec2(p.z-hz,p.y-.43);q=mat2(cos(kn),sin(kn),-sin(kn),cos(kn))*q;p.z=hz+q.x;p.y=.43+q.y;q=vec2(p.z-hz,p.y-.68);q=mat2(cos(a),-sin(a),sin(a),cos(a))*q;p.z=hz+q.x;p.y=.68+q.y;}`).replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;varying vec3 vO;').replace('vec4 p=vec4(position,1.);', 'vec4 p=vec4(position,1.);vO=position;');
+  // winter coat: short hairs lying back along the body, no shine, a dusting of snow on the spine
+  m.fragmentShader = m.fragmentShader.replace('varying vec2 vE,vU;', 'varying vec2 vE,vU;varying vec3 vO;').replace('float cap=smoothstep(.55,.85,N.y+(n-.5)*.5)*step(vE.x+vE.y,.01);', `float skin=step(vE.x,.01);vec3 fw=abs(N);vec2 fq=vO.zy+vec2(vO.x*.6,vO.x*.35);float h1=texture2D(uNz,fq*vec2(2.6,9.)).a,h2=texture2D(uNz,fq*vec2(9.,37.)).a,h3=texture2D(uNz,fq*1.7).r;alb*=mix(1.,(.70+.32*h1+.40*(h2-.5)+.50*(h3-.35)),skin);N=normalize(N+vec3(h2-.5,h1-.5,h2-h1)*.55*skin);float cap=smoothstep(.62,.98,N.y+(n-.5)*.7+(h1-.5)*.6)*skin*.34*smoothstep(.80,.92,vO.y);`)
+    .replace(',40.)*.12;', ',40.)*.12*step(.01,vE.x);c+=alb*hI*HCOL*sh*pow(1.-max(dot(N,V),0.),3.)*.35*skin;'); return m; };
 const screenMat = (map, k = 1) => world({ uniforms: { map: { value: map }, uK: { value: k } }, vertexShader: `varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform sampler2D map;uniform float uK;varying vec2 vU;void main(){vec4 t=texture2D(map,vU);gl_FragColor=vec4(t.rgb*uK,t.a);}` });
 const mirrorMat = (map, r) => world({ uniforms: { map: { value: map }, uRect: { value: new THREE.Vector4(...r) }, uRound: { value: .12 } }, vertexShader: `varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform sampler2D map;uniform vec4 uRect;varying vec2 vU;void main(){vec2 q=abs(vU-.5)*2.;vec2 e=max(q-vec2(.90,.72),0.)/vec2(.10,.28);if(length(e)>1.)discard;vec2 u=vec2(1.-vU.x,vU.y);vec3 c=texture2D(map,uRect.xy+u*uRect.zw).rgb;float rim=smoothstep(.80,1.,length(e));gl_FragColor=vec4(c*vec3(.80,.86,.90)*(1.-rim*.8),1.);}` });
-Object.assign(TB, { COMMON, sharpPass, U, NL, noiseTexture, hideTexture, terrainMat, foliageMat, propMat, skyMat, flakeMat, cabMat, glassMat, volumePass, fogPass, copyPass, downPass, upPass, finalPass, screenMat, mirrorMat });
+Object.assign(TB, { COMMON, sharpPass, U, NL, noiseTexture, hideTexture, terrainMat, foliageMat, propMat, deerMat, skyMat, flakeMat, cabMat, glassMat, volumePass, fogPass, copyPass, downPass, upPass, finalPass, screenMat, mirrorMat });
 }

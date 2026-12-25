@@ -75,6 +75,20 @@ TB.shape.sideMirror = (sg) => {
   const pos = [], nor = [], uv = [], id = [], ix = []; for (const q of parts) { const f = q.p.map((v, i) => i % 3 ? v : v * sg), t = sg > 0 ? q.ix : q.ix.map((_, i) => q.ix[i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i]), G = geo(f, t), n = G.attributes.normal.array, o = pos.length / 3; for (const v of f) pos.push(v); for (const v of n) nor.push(v); for (const v of q.uv) uv.push(v); for (let i = 0; i < f.length / 3; i++) id.push(q.id); for (const v of t) ix.push(v + o); }
   return geo(pos, ix, { normal: [nor, 3], uv: [uv, 2], aBack: [id, 1] });
 };
+// rear-view mirror, facing +z: outlines are soft rectangles a touch wider at the top. Parts: 0 housing, 1 bezel, 2 glass
+TB.shape.mirror = () => {
+  const N = 120, pos = [], nor = [], uv = [], id = [], ix = [], ring = ([a, b, z, y = 0, n = 5]) => Array.from({ length: N }, (_, i) => { const t = i / N * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t), v = Math.sign(s) * Math.abs(s) ** (2 / n); return [Math.sign(c) * Math.abs(c) ** (2 / n) * a * (1 + .035 * v), y + v * b, z]; });
+  const add = (G, part) => { const o = pos.length / 3, p = G.attributes.position.array, n = G.attributes.normal.array; for (const v of p) pos.push(v); for (const v of n) nor.push(v); for (let i = 0; i < p.length; i += 3) { uv.push(p[i], p[i + 1]); id.push(part); } for (const v of G.index.array) ix.push(v + o); };
+  // rings run from the middle of the glass outward and round to the back
+  const skin = (R, part, cap) => { const p = [], q = []; R.forEach((r, j) => { for (const v of ring(r)) p.push(...v); if (j) for (let i = 0; i < N; i++) { const a = (j - 1) * N, c = j * N, k = (i + 1) % N; q.push(a + i, c + i, a + k, a + k, c + i, c + k); } }); if (cap) { const r = R[cap < 0 ? 0 : R.length - 1], c = p.length / 3, b = cap < 0 ? 0 : (R.length - 1) * N; p.push(0, r[3] || 0, r[2]); for (let i = 0; i < N; i++) { const k = (i + 1) % N; cap < 0 ? q.push(c, b + i, b + k) : q.push(b + i, c, b + k); } } add(geo(p, q), part); };
+  skin([[.06, .016, -.0006, .0045], [.1145, .0318, -.0006, .0045]], 2, -1);
+  skin([[.1140, .0313, -.0010, .0045], [.1150, .0323, .0012, .0043], [.1165, .0345, .0022, .0030], [.1195, .0390, .0020, .0004], [.1210, .0405, .0004], [.1214, .0409, -.0024]], 1);
+  skin([[.1210, .0405, -.0024], [.1216, .0411, -.0050], [.1216, .0411, -.0120], [.1195, .0392, -.0200, 0, 4.6], [.1120, .0340, -.0280, 0, 4], [.0920, .0260, -.0340, 0, 3.4], [.0600, .0170, -.0375, 0, 3]], 0, 1);
+  // ball joint, stalk and the shoe glued to the windshield
+  const tube = (S) => { const M = 24, p = [], q = []; S.forEach(([x, y, z, a, b], j) => { for (let i = 0; i < M; i++) { const t = i / M * 2 * Math.PI; p.push(x + Math.cos(t) * a, y, z + Math.sin(t) * b); const k = (i + 1) % M; if (j) { const A = (j - 1) * M, C = j * M; q.push(A + i, C + i, A + k, A + k, C + i, C + k); } } }); add(geo(p, q), 0); };
+  tube([[0, -.006, -.040, .004, .004], [0, -.003, -.041, .011, .010], [0, .006, -.043, .012, .011], [0, .014, -.045, .009, .008], [0, .032, -.049, .009, .008], [0, .040, -.050, .014, .010], [0, .046, -.050, .017, .012], [0, .075, -.046, .018, .012], [0, .080, -.045, .012, .008]]);
+  return geo(pos, ix, { normal: [nor, 3], uv: [uv, 2], aBack: [id, 1] });
+};
 // one wiper: [along the arm, across it, off the glass]. Parts: 0 arm, 1 blade, 2 rubber
 TB.shape.wiper = (R0, R1, RM) => {
   const pos = [], ix = [], id = [], uv = [];

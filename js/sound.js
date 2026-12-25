@@ -2,7 +2,7 @@
 {
 const { clamp, mix, ss } = TB;
 TB.Sound = class {
-  constructor() { this.vol = { master: .8, engine: .8, radio: .5, road: .8 }; this.on = false; this.station = 0; this.level = new Float32Array(24); }
+  constructor() { this.vol = { master: .8, engine: .8, radio: .5, road: .8 }; this.on = false; this.station = -1; this.level = new Float32Array(24); }
   start() {
     if (this.ac) { this.ac.resume(); return; } const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const ac = this.ac = new C({ latencyHint: 'interactive' }), g = (v, to) => { const n = ac.createGain(); n.gain.value = v; n.connect(to); return n; }; this.on = true;
     const cmp = ac.createDynamicsCompressor(); cmp.threshold.value = -14; cmp.ratio.value = 4; cmp.connect(ac.destination); this.master = g(.0, cmp); this.master.gain.setTargetAtTime(this.vol.master, ac.currentTime, .5); this.cab = ac.createBiquadFilter(); this.cab.type = 'lowpass'; this.cab.frequency.value = 1500; this.cab.Q.value = .3; this.cab.connect(this.master); this.eng = g(0, this.cab);
