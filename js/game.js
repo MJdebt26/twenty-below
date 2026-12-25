@@ -142,9 +142,10 @@ TB.start = async function (boot = {}) {
   TB.tick = tick; TB.begin = begin; TB.menu = menu; TB.input = input; TB.auto = auto; R.setLevel(R.level); world.opt.density = TB.LEVELS[R.level].dens; place(40, 15); fill(); bests(); show('menu'); S.fade = 0;
   if (boot.run) { begin(boot.run.kind, boot.seed); place(boot.run.s); S.dist = boot.run.dist; S.t = boot.run.t; fill(); pause(); }
   // the title screen runs at half speed and a parked game stops drawing, so an open tab costs next to nothing
-  let ran = 0, seen = 0, vs = 16.7; for (const q of ['pointerdown', 'pointermove', 'keydown', 'resize', 'input']) addEventListener(q, () => { S.wake = performance.now(); }, { passive: true });
+  // vs: the screen's own frame time. A phone saving power refreshes 30 times a second, which is not a reason to lower the picture
+  let ran = 0, seen = 0, vs = 34; for (const q of ['pointerdown', 'pointermove', 'keydown', 'resize', 'input']) addEventListener(q, () => { S.wake = performance.now(); }, { passive: true });
   if (!ask && opt.quality === 'auto' && !fresh) settle(); note(); last = performance.now();
-  const loop = (n) => { requestAnimationFrame(loop); const d = n - seen; seen = n; if (d > 3 && d < 60) vs = Math.min(vs * 1.004, d); if (TB.hold) return; const still = S.mode === 'pause' && n - (S.wake || 0) > 1500, gap = still ? 1000 : S.mode === 'menu' ? 27 : 1000 / TB.LEVELS[R.level].fps - 6; if (n - ran < gap) return; ran = n; tick(n); }; requestAnimationFrame(loop); document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'drive' && !TB.debug) pause(); last = performance.now(); });
+  const loop = (n) => { requestAnimationFrame(loop); const d = n - seen; seen = n; if (d > 3 && d < 60) vs = Math.min(vs * 1.004, 34, d); if (TB.hold) return; const still = S.mode === 'pause' && n - (S.wake || 0) > 1500, gap = still ? 1000 : S.mode === 'menu' ? 27 : 1000 / TB.LEVELS[R.level].fps - 6; if (n - ran < gap) return; ran = n; tick(n); }; requestAnimationFrame(loop); document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'drive' && !TB.debug) pause(); last = performance.now(); });
   window.claude?.hot?.snapshot?.(() => ({ seed: world.seed, run: S.mode === 'drive' || S.mode === 'pause' ? { kind: S.kind, s: truck.s, dist: S.dist, t: S.t } : null }));
 };
 }
