@@ -23,7 +23,7 @@ const LIB = `#if LITE==0
 #define RELIEF 2
 #define LAMPS 1
 #endif
-uniform sampler2D uDash,uDashA,uWheel,uWheelA,uClus,uDic,uScr,uLab,uMir,uEnv,uRel,uLe;uniform vec4 uRelR;uniform vec2 uRes,uTan,uSize,uPad;uniform mat3 uT2V;uniform vec3 uEyeT,uWC,uWN,uWU;uniform float uMask,uNd[6],uGlow;uniform vec3 uFill,uBounce,uKP[3],uKC[3],uPaint,uWarm;uniform vec4 uOT[2];
+uniform sampler2D uDash,uDashA,uSil,uWheel,uWheelA,uClus,uDic,uScr,uLab,uMir,uEnv,uRel,uLe;uniform vec4 uRelR;uniform vec2 uRes,uTan,uSize,uPad;uniform mat3 uT2V;uniform vec3 uEyeT,uWC,uWN,uWU;uniform float uMask,uNd[6],uGlow;uniform vec3 uFill,uBounce,uKP[3],uKC[3],uPaint,uWarm;uniform vec4 uOT[2];
 varying vec3 vP,vN;
 const vec3 HOME=vec3(${EYE[0]},${EYE[1]},${EYE[2]});const float CP=${Math.cos(PITCH).toFixed(6)},SP=${Math.sin(PITCH).toFixed(6)};
 vec3 toCam(vec3 v){return vec3(v.x,v.y*CP+v.z*SP,-v.y*SP+v.z*CP);}
@@ -69,7 +69,7 @@ const DASHF = `varying float vB;
 void needle(inout vec3 c,vec2 p,vec2 piv,float a,float tail,float len,float w,float hub){vec2 d=vec2(sin(a),-cos(a));float t;float l=seg(p,piv-d*tail,piv+d*len,t);float px=min(fwidth(p.x),2.)*.8;
   c*=1.-.55*smoothstep(w*2.6,w*.6,length(p-piv-vec2(1.,1.6)-d*clamp(dot(p-piv,d),0.,len)));c+=vec3(1.,.05,.03)*uGlow*.10*exp(-l*.55);
   c=mix(c,vec3(1.45,.085,.055)*uGlow,smoothstep(px,-px,l-w*mix(1.25,.55,t)));float r=length(p-piv);if(hub>0.){float k=smoothstep(px,-px,r-hub);c=mix(c,vec3(.0040)+uFill*.010*smoothstep(hub*.7,hub,r)*(1.-(p.y-piv.y)/hub),k);}}
-void main(){vec2 px=toPx(vP);vec2 uv=(px+uPad)/uSize;uv.y=1.-uv.y;float back=step(.001,vB);float da=mix(texture2D(uDashA,uv).r,1.,back);
+void main(){vec2 px=toPx(vP);vec2 uv=(px+uPad)/uSize;uv.y=1.-uv.y;float back=step(.001,vB);float ty=texture2D(uSil,vec2((px.x+.5)/2048.,.5)).r;float da=mix(px.x>446.&&px.y<ty+40.?smoothstep(ty-1.2,ty+1.2,px.y)*step(ty-3.,px.y):texture2D(uDashA,uv).r,1.,back);
   // the dash ends at the rounded side of the centre stack; the modelled dash carries on behind it
   float sd=box(px-vec2(1590.,760.),vec2(352.,336.),66.);float cut=px.x>1560.&&px.y>400.?smoothstep(11.,8.,sd+max(px.y-1040.,0.)*0.):1.;cut*=smoothstep(300.,303.,px.x+max(0.,px.y-880.)*.25)*smoothstep(424.,427.,px.y+max(0.,px.x-446.)*.6);da*=mix(cut,1.,back);
   if(uMask>.5){if(da<.99)discard;gl_FragColor=vec4(0.);return;}float A=edge(da);if(A<.01)discard;
@@ -134,27 +134,44 @@ const WHEELF = `varying vec2 vU;uniform mat4 uLocal;void main(){vec2 wu=vU;float
   gl_FragColor=vec4(c,A);}`;
 // work gloves and jacket sleeves: grain, seams and folds belong to the part, so they ride along with it
 const VSQ = VS.replace('varying vec2 vU;', 'varying vec2 vU;varying vec3 vQ,vM;').replace('vU=uv;', 'vU=uv;vQ=position;vM=normal;');
+// letting go of the rim: fingers unroll from behind it and the thumb lifts off the front
+const VSH = VSQ.replace('varying vec3 vQ,vM;', `varying vec3 vQ,vM;uniform float uOpen,uSg;
+vec3 loose(vec3 p){p.x*=uSg;float f=atan(p.z,p.x),l=length(p.xz);if(f<0.){float g=f*(1.-.52*uOpen);l+=uOpen*.0075*smoothstep(0.,-1.6,f);p.xz=vec2(cos(g),sin(g))*l;}else p.z+=uOpen*.021*smoothstep(.026,-.002,p.x)*smoothstep(-.012,.030,p.y);p.x*=uSg;return p;}
+vec3 looseN(vec3 p,vec3 n){if(uOpen<.01)return n;vec3 a=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.,0.)):vec3(1.,0.,0.)),b=cross(n,a);vec3 o=loose(p);return normalize(cross(loose(p+a*.002)-o,loose(p+b*.002)-o));}`).replace('uLocal*vec4(position,1.)', 'uLocal*vec4(loose(position),1.)').replace('mat3(uLocal)*normal', 'mat3(uLocal)*looseN(position,normal)');
 const GLOVEF = `varying float vO;varying vec3 vQ,vM;uniform mat4 uLocal;uniform float uSg;
 void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP),N=normalize(vN),M=normalize(vM);if(!gl_FrontFacing){N=-N;M=-M;}vec3 q=vec3(vQ.x*uSg,vQ.yz),alb;float ao=vO,cr=0.,gloss=20.,shine=.75;
 #ifdef SLEEVE
   // waxed canvas
   float a=atan(vQ.z,vQ.x);vec2 w=vec2(a*42.,vQ.y*265.)*2.2;vec2 f=fwidth(w);float k=smoothstep(1.6,.5,max(f.x,f.y));vec2 t=sin(w*3.14159);float weave=t.x*t.y;float wear=texture2D(uNz,vec2(a*.35,vQ.y*1.3)).r-.5;
-  alb=vec3(.0118,.0124,.0138)*(1.+wear*.7+weave*.22*k);vec4 cn=texture2D(uNz,vec2(a*.45,vQ.y*1.1));N=normalize(N+vec3(cn.g-.5,cn.b-.5,cn.r-.5)*.45+vec3(t.x,t.y,0.)*.10*k);float hem=smoothstep(.0035,.0010,abs(vQ.y-.040));alb*=1.-.55*hem;ao*=.75+.25*smoothstep(-.02,.05,vQ.y);gloss=9.;shine=.10;
+  alb=vec3(.0190,.0200,.0222)*(1.+wear*.7+weave*.22*k);vec4 cn=texture2D(uNz,vec2(a*.45,vQ.y*1.1));N=normalize(N+vec3(cn.g-.5,cn.b-.5,cn.r-.5)*.45+vec3(t.x,t.y,0.)*.10*k);float hem=smoothstep(.0035,.0010,abs(vQ.y-.040));alb*=1.-.55*hem;ao*=.75+.25*smoothstep(-.02,.05,vQ.y);gloss=9.;shine=.10;
   float st=smoothstep(.0016,.0006,abs(vQ.y-.048))*step(.35,fract(a*20.));alb+=vec3(.035,.036,.036)*st*k;
 #else
   vec3 h=hide(vQ,M,17.,cr);float wear=texture2D(uNz,vQ.zy*5.+vQ.x*3.).r-.5,scuff=smoothstep(.58,.80,texture2D(uNz,vQ.yz*9.+vQ.x*7.).a);
-  alb=mix(vec3(.0185,.0165,.0152),vec3(.0430,.0375,.0330),scuff*.55)*(1.+wear*.7);vec4 c1=texture2D(uNz,vQ.zy*4.3+vQ.x*2.),c2=texture2D(uNz,vQ.yz*11.+vQ.x*6.);N=normalize(N+mat3(uLocal)*(vec3(c1.g-.5,c1.b-.5,c1.r-.5)*.55+vec3(c2.g-.5,c2.b-.5,c2.a-.5)*.40)*(1.+wear));
+  alb=mix(vec3(.0460,.0345,.0265),vec3(.0800,.0640,.0500),scuff*.55)*(1.+wear*.7);vec4 c1=texture2D(uNz,vQ.zy*4.3+vQ.x*2.),c2=texture2D(uNz,vQ.yz*11.+vQ.x*6.);N=normalize(N+mat3(uLocal)*(vec3(c1.g-.5,c1.b-.5,c1.r-.5)*.55+vec3(c2.g-.5,c2.b-.5,c2.a-.5)*.40)*(1.+wear));
   // three raised lines on the back of the hand, a welt round the thumb, and the cuff
   float back=smoothstep(.030,.036,q.x)*smoothstep(-.006,.006,q.z)*smoothstep(.074,.062,q.z);float ln=1e3;for(int i=-1;i<=1;i++){float y0=float(i)*.0205+.004-(q.z-.01)*(.16+float(i)*-.10);ln=min(ln,abs(q.y-y0));}
   float dash=step(.32,fract(q.z*190.));float seam=smoothstep(.0011,.0004,ln)*back,ridge=smoothstep(.0045,.0008,ln)*back;float md=dot(q-vec3(.056,-.034,.083),vec3(.246,-.443,.862));float cf=smoothstep(.0012,.0004,abs(md-.006))*step(.32,fract(atan(q.y+.04,q.x-.056)*9.));
-  float bind=smoothstep(.010,.012,md);alb=mix(alb,vec3(.0165,.0160,.0160),bind);alb=mix(alb,vec3(.115,.110,.100),max(seam*dash,cf)*.8);ao*=1.-.35*(ridge-seam)-.35*smoothstep(.003,.0,abs(md-.011));N=normalize(N-mat3(uLocal)*h*(.75+wear)*(1.-bind*.6));ao*=1.-cr*.30;
+  float bind=smoothstep(.010,.012,md);alb=mix(alb,vec3(.0220,.0205,.0195),bind);alb=mix(alb,vec3(.115,.110,.100),max(seam*dash,cf)*.8);ao*=1.-.35*(ridge-seam)-.35*smoothstep(.003,.0,abs(md-.011));N=normalize(N-mat3(uLocal)*h*(.75+wear)*(1.-bind*.6));ao*=1.-cr*.30;
 #endif
-  vec3 Li=lights(vP,N,V,gloss,shine,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),4.);vec3 c=alb*Li*1.5+env(R,4.4)*(.012+.10*fr)*ao;gl_FragColor=vec4(c,1.);}`;
+  vec3 Li=lights(vP,N,V,gloss,shine,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),4.);vec3 c=alb*(Li*1.9+(uFill*.150+uWarm*uGlow*.36)*(.45+.55*max(N.y*.5+N.z*.5,0.))*ao)+env(R,4.4)*(.016+.13*fr)*ao;
+  // the lit gauges and the radio screen catch the edges of the hands and sleeves
+  {vec3 a=vec3(-.435,1.265,-.700)-vP,b=vec3(-.050,1.300,-.690)-vP;float da=dot(a,a),db=dot(b,b),rim=.35+1.9*pow(1.-max(dot(N,V),0.),2.);
+#ifdef SLEEVE
+  const float kg=.85;
+#else
+  const float kg=6.;
+#endif
+  c+=kg*uGlow*(alb+.006)*rim*ao*(vec3(.95,.72,.62)*(max(dot(N,a)*inversesqrt(da),0.)+.10)*.0105/(da+.012)+vec3(.45,.66,1.)*(max(dot(N,b)*inversesqrt(db),0.)+.08)*.0100/(db+.02));}
+  gl_FragColor=vec4(c,1.);}`;
 // everything the photo never saw
 const SHELLF = `varying float vO;uniform vec3 uC;uniform float uR,uM,uG,uFab;
 #ifdef SEAT
 // sewn leather: a seam is a valley with a row of thread either side. x how deep, y which way it slopes, z thread
 vec3 sew(float d,float along){float a=abs(d),th=smoothstep(.0011,.0005,abs(a-.0062))*step(.30,fract(along*125.));return vec3(exp(-a*a/.00003),-sign(d)*smoothstep(.0,.004,a)*exp(-a*a/.00012),th);}
+#endif
+#ifdef FITTED
+// thread: x how deep the seam, y its slope, z the stitches either side
+vec3 sew(float d,float along){float a=abs(d),th=smoothstep(.0011,.0005,abs(a-.0058))*step(.30,fract(along*118.));return vec3(exp(-a*a/.000022),-sign(d)*smoothstep(.0,.003,a)*exp(-a*a/.00010),th);}
 #endif
 void main(){
 #ifdef CLIPPED
@@ -169,14 +186,26 @@ void main(){
     float pad=in_*sin((row/zz+.5)*3.14159);vec3 ax=vec3(1.,0.,0.)*sign(sx),ay=sit?vec3(0.,0.,1.):vec3(0.,1.,0.);N=normalize(N+ax*s1.y*.55+ay*(s2.y*.55-(row/zz)*.34*in_)+ax*(sx*sign(sx)/bw-.5)*0.);ao*=(1.-.72*s1.x)*(1.-.62*s2.x)*(.86+.14*pad);
     vec2 pf=vec2(vP.x,u)*vec2(150.);pf.x+=.5*step(.5,fract(pf.y*.5));float hole=smoothstep(.24,.14,length(fract(pf)-.5))*in_*step(.010,abs(row))*step(abs(sx),bw-.012)*near;alb*=1.-.75*hole;ao*=1.-.4*hole;alb=mix(alb,vec3(.105,.103,.098),max(s1.z,s2.z)*.75*near);}
 #endif
-  float sh=1.-uR;vec3 Li=lights(vP,N,V,mix(6.,60.,sh*sh),sh*.5,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),5.);vec3 F0=mix(vec3(.04),alb,uM);
-  vec3 c=alb*(1.-uM*.6)*Li*1.1+env(R,mix(5.2,2.6,sh))*(F0*mix(1.,2.2,uM)+(1.-F0)*fr*.35*sh)*sh*ao;gl_FragColor=vec4(c,1.);}`;
+  float rgh=uR,met=uM;
+#ifdef FITTED
+  { // sewn seams, a brushed metal inlay with a bright edge, and leather above and below it
+    float nr=smoothstep(.0022,.0006,max(fwidth(vP.x),max(fwidth(vP.y),fwidth(vP.z))));bool dash=vP.x>.20&&vP.z<-.70&&G.z>.25,door=abs(vP.x)>.80&&abs(G.x)>.45&&vP.z>-1.02&&vP.z<-.055,top=G.y>.55&&vP.x>.14&&vP.z<-.80&&vP.z>-1.1;
+    if(dash||door){float al=dash?vP.x:vP.z,y=vP.y;vec2 c=dash?vec2(.527,1.166):vec2(-.555,1.283),h=dash?vec2(.208,.0125):vec2(.400,.0105);float d=box(vec2(al,y)-c,h,h.y*.8);
+      vec3 st=sew(y-(dash?1.2215:1.226),al)*step(dash?.32:-.95,al)*step(al,dash?.735:-.165);if(!dash)st+=sew(y-1.012,al)*step(-.52,al)*step(al,-.09)*step(abs(vP.x),.80);
+      N=normalize(N+vec3(0.,st.y*.6,0.));ao*=1.-.7*st.x;alb=mix(alb,vec3(.115,.112,.106),st.z*.8*nr);
+      float in_=smoothstep(.0007,-.0007,d),lip=in_*smoothstep(-.0034,-.0016,d),gap=smoothstep(.0030,.0004,abs(d-.0010))*(1.-in_);ao*=1.-.75*gap;
+      if(in_>0.){float br=texture2D(uNz,vec2(al*1.7,y*47.)).r-.5,b2=texture2D(uNz,vec2(al*.6+.3,y*160.)).a-.5;alb=mix(alb,mix(vec3(.120,.121,.124)*(1.+br*.5+b2*.35),vec3(.42,.43,.44),lip),in_);met=mix(met,1.,in_);rgh=mix(rgh,mix(.36+br*.12,.16,lip),in_);vec3 up=vec3(0.,1.,0.);N=normalize(mix(N,G,in_*.9)+up*((y-c.y)/h.y*.34+br*.07)*in_+up*lip*sign(y-c.y)*.6);ao=mix(ao,1.,in_*.5);}}
+    if(top){vec3 st=sew(vP.z+.905+.03*smoothstep(.5,.9,vP.x),vP.x);N=normalize(N+vec3(0.,0.,st.y*.6));ao*=1.-.7*st.x;alb=mix(alb,vec3(.115,.112,.106),st.z*.8*nr);}
+  }
+#endif
+  float sh=1.-rgh;vec3 Li=lights(vP,N,V,mix(6.,60.,sh*sh),sh*.5,ao,0.)+spill(vP,N);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),5.);vec3 F0=mix(vec3(.04),alb,met);
+  vec3 c=alb*(1.-met*.6)*Li*1.1+env(R,mix(5.2,2.6,sh))*(F0*mix(1.,2.2,met)+(1.-F0)*fr*.35*sh)*sh*ao;gl_FragColor=vec4(c,1.);}`;
 // rear-view mirror: matte housing, slim gloss bezel with its three buttons, and glass that reflects the back window
 const MIRF = `varying vec2 vU;varying float vB;uniform vec3 uMN,uMC;
 void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP),N=normalize(gl_FrontFacing?vN:-vN);
   if(vB>1.5){vec3 o=vP-uMC;vec3 n=normalize(uMN+.22*(o-uMN*dot(o,uMN)));vec3 r=reflect(-V,n);vec2 u=.5+.5*vec2(-r.x,r.y+.035*r.z)/max(r.z,.05)/vec2(.60,.231);vec3 c=min(texture2D(uMir,clamp(u,.004,.996)).rgb,vec3(9.));
     // the back glass, with the dark roof and pillars round it
-    vec2 q=vP.xy+r.xy*((1.12-vP.z)/max(r.z,.05))-vec2(0.,1.575);float d=box(q,vec2(.640,.185),.06);vec3 cabin=vec3(.0012)+uFill*.010*smoothstep(.25,.0,d);c=mix(c*1.75+uAmb*.15,cabin,smoothstep(-.005,.005,d));c+=(uFill*.03+uAmb*.2)*smoothstep(.012,.0,abs(d-.012))*.35;
+    vec2 q=vP.xy+r.xy*((1.12-vP.z)/max(r.z,.05))-vec2(0.,1.575);float d=box(q,vec2(.640,.185),.06);vec3 cabin=vec3(.0012)+uFill*.010*smoothstep(.25,.0,d);c=mix(c*1.8+uAmb*.12,cabin,smoothstep(-.005,.005,d));c+=(uFill*.03+uAmb*.2)*smoothstep(.012,.0,abs(d-.012))*.35;
     gl_FragColor=vec4(c*vec3(.88,.95,.98),1.);return;}
   float cr,gl=step(.5,vB);vec3 h=hide(vP,N,30.,cr);N=normalize(N-h*.5*(1.-gl));vec3 c=mix(vec3(.0105),vec3(.0045),gl)*lights(vP,N,V,mix(14.,60.,gl),mix(.4,1.2,gl),1.,0.);vec3 R=reflect(-V,N);float fr=pow(1.-max(dot(N,V),0.),4.);c+=env(R,mix(4.6,3.,gl))*mix(.010+.05*fr,.035+.25*fr,gl);
   if(gl>.5){float aa=max(fwidth(vU.x),1e-5);for(int i=-1;i<=1;i++){vec2 b=vU-vec2(float(i)*.0235,-.0338);float d=box(b,vec2(.0080,.0030),.0028);c=mix(c,vec3(.0035)+uFill*.010,smoothstep(aa,-aa,d));vec3 k=i==0?vec3(.06,.16,.50):i==1?vec3(.55,.05,.03):vec3(.30,.34,.38);c+=k*uGlow*.35*smoothstep(aa,-aa,abs(length(b)-.0013)-.0004);}}
@@ -196,7 +225,7 @@ void main(){if(uMask>.5){gl_FragColor=vec4(0.);return;}vec3 V=normalize(uEyeT-vP
         float glass=cab*step(1.375,q.y)*step(q.y,1.73)*step(.03,abs(q.z+.02));vec3 bn=normalize(vec3(uSg,(q.y>1.18?.30:q.y>.95?-.10:-.28),.10));vec3 b=uPaint*outside(q,bn,-r,60.,.3)*(.30+.45*smoothstep(.55,1.3,q.y))+back*(.05+.20*smoothstep(.3,.0,abs(r.x)));
         b*=1.-.65*(smoothstep(.007,.002,abs(q.z+.02))+smoothstep(.007,.002,abs(q.z-1.16)))*step(q.y,1.37);b=mix(b,back*.42+uAmb*.2,glass);b=mix(b,vec3(.004)+back*.06,smoothstep(.60,.57,q.y));float h=box(vec2(q.z-.72,q.y-1.17),vec2(.10,.020),.016);b=mix(b,vec3(.10)*outside(q,vec3(uSg,.5,0.),-r,40.,1.)+back*.35,smoothstep(.004,-.004,h));c=b;}}
     c*=vec3(.80,.88,.93);vec2 k=(vU-vec2(540.,190.))/vec2(520.,330.);vec4 m=texture2D(uMk,vec2(k.x,1.-k.y));c=mix(c,vec3(.018)+c*.25,m.a*.8);
-    float fn=texture2D(uNz,vU*.004).r;float ed=smoothstep(0.,1.,length((vU-vec2(805.,356.))/vec2(262.,172.))-.78+(fn-.5)*.35);c=mix(c,vec3(dot(c,vec3(.33)))*.7+uAmb*1.3,ed*.38);gl_FragColor=vec4(c+uAmb*.10,1.);return;}
+    float fn=texture2D(uNz,vU*.004).r;float ed=smoothstep(0.,1.,length((vU-vec2(805.,356.))/vec2(262.,172.))-.78+(fn-.5)*.35);c=mix(c,vec3(dot(c,vec3(.33)))*.7+uAmb*1.3,ed*.38);gl_FragColor=vec4(c*1.25+uAmb*.08,1.);return;}
   float cr;vec3 h=hide(vP,N,34.,cr);float blk=step(.5,vB);N=normalize(N-h*.55*(1.-blk));
   // the joint between the fixed arm and the folding part
   float a=1e3,t;a=min(a,seg(vU,vec2(394.,280.),vec2(428.,312.),t));a=min(a,seg(vU,vec2(428.,312.),vec2(457.,414.),t));a=min(a,seg(vU,vec2(457.,414.),vec2(528.,418.),t));a=min(a,seg(vU,vec2(528.,418.),vec2(585.,436.),t));float seam=smoothstep(2.6,.8,a)*(1.-blk);
@@ -263,11 +292,14 @@ TB.makeCab = async function () {
   const V2 = (x, y) => ({ value: new THREE.Vector2(x, y) }), S3 = () => ({ value: new THREE.Vector3() }), H = TB.shape;
   // where the photographed dash ends and the glass begins, column by column
   const aim = dashA.image, ac = canvas(aim.width, aim.height), ag = ac.getContext('2d', { willReadFrequently: true }); ag.drawImage(aim, 0, 0); const aStrip = ag.getImageData(0, Q.pad[1] + 380, aim.width, 90).data, edgeY = (x) => { const i = Math.round(x + Q.pad[0]); for (let y = 0; y < 90; y++) if (aStrip[(y * aim.width + i) * 4] > 127) return y + 380; return 440; }, sm = {}; const sil = (x) => { x = Math.min(x, 1765); return sm[x] ??= [-12, -8, -4, 0, 4, 8, 12].map((d) => edgeY(x + d)).sort((a, b) => a - b)[3]; };
-  const D = H.dash(sil), WC = new THREE.Vector3(-.435, 1.239, -.550), TILT = .52, WS = .388;
-  const U2 = out.uniforms = { ...TB.U, ...TB.cabU, uDash: { value: dash }, uDashA: { value: dashA }, uWheel: { value: wheel }, uWheelA: { value: wheelA }, uClus: { value: tex(cc) }, uDic: { value: dt }, uScr: { value: st }, uLab: { value: tex(lc) }, uMir: { value: null }, uEnv: { value: null }, uRel: { value: D.tex }, uRelR: { value: new THREE.Vector4(...H.REL) }, uLe: TB.hideU || (TB.hideU = { value: TB.hideTexture() }), uTan: V2(1, 1), uSize: V2(...Q.size), uPad: V2(...Q.pad), uT2V: { value: new THREE.Matrix3() }, uEyeT: S3(), uWC: { value: WC }, uWN: { value: new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)) }, uWU: { value: new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT)) }, uMask: { value: 0 }, uNd: { value: [0, 0, 0, 0, 0, 0] }, uGlow: { value: 1 }, uPaint: { value: out.paint }, uKP: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uKC: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uWarm: { value: new THREE.Vector3(.020, .030, .042) } };
+  // the cut-out has little steps in it; the real edge is one clean line just inside them
+  const lo = Array.from({ length: 2048 }, (_, x) => sil(Math.max(x, 446))), top = lo.map((_, x) => { let m = 0; for (let d = -44; d <= 44; d += 4) m = Math.max(m, lo[TB.clamp(x + d, 0, 2047)]); return m; }), line = top.map((_, x) => { let a = 0, w = 0; for (let d = -64; d <= 64; d += 4) { const k = 1 + Math.cos(d / 68 * Math.PI); a += top[TB.clamp(x + d, 0, 2047)] * k; w += k; } return a / w + 1.5; });
+  const silT = new THREE.DataTexture(Uint16Array.from(line, (v) => THREE.DataUtils.toHalfFloat(v)), 2048, 1, THREE.RedFormat, THREE.HalfFloatType); silT.minFilter = silT.magFilter = THREE.LinearFilter; silT.needsUpdate = true; const rim = (x) => line[TB.clamp(Math.round(x), 0, 2047)];
+  const D = H.dash(rim), WC = new THREE.Vector3(-.435, 1.239, -.550), TILT = .52, WS = .388;
+  const U2 = out.uniforms = { ...TB.U, ...TB.cabU, uDash: { value: dash }, uDashA: { value: dashA }, uSil: { value: silT }, uWheel: { value: wheel }, uWheelA: { value: wheelA }, uClus: { value: tex(cc) }, uDic: { value: dt }, uScr: { value: st }, uLab: { value: tex(lc) }, uMir: { value: null }, uEnv: { value: null }, uRel: { value: D.tex }, uRelR: { value: new THREE.Vector4(...H.REL) }, uLe: TB.hideU || (TB.hideU = { value: TB.hideTexture() }), uTan: V2(1, 1), uSize: V2(...Q.size), uPad: V2(...Q.pad), uT2V: { value: new THREE.Matrix3() }, uEyeT: S3(), uWC: { value: WC }, uWN: { value: new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)) }, uWU: { value: new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT)) }, uMask: { value: 0 }, uNd: { value: [0, 0, 0, 0, 0, 0] }, uGlow: { value: 1 }, uPaint: { value: out.paint }, uKP: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uKC: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uWarm: { value: new THREE.Vector3(.020, .030, .042) } };
   // on computers short of memory the photos are kept at half size
   if (TB.LEVELS[TB.R.level].tex < 1) for (const t of [dash, wheel]) { const i = t.image, c = canvas(i.width >> 1, i.height >> 1), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, c.width, c.height); t.image = c; }
-  const inside = out.inside = new THREE.Scene(), cabin = out.cabin = new THREE.Group(); cabin.matrixAutoUpdate = false; inside.add(cabin); const ID = { value: new THREE.Matrix4() }, steerM = { value: new THREE.Matrix4() };
+  const inside = out.inside = new THREE.Scene(), cabin = out.cabin = new THREE.Group(); cabin.matrixAutoUpdate = false; inside.add(cabin); const ID = { value: new THREE.Matrix4() }, steerM = { value: new THREE.Matrix4() }, shiftM = { value: new THREE.Matrix4().setPosition(-.335, 1.268, -.655) };
   const make = (frag, o = {}) => { const { local, def, u, vs, ...rest } = o; return new THREE.ShaderMaterial({ uniforms: { ...U2, uLocal: local || ID, ...u }, vertexShader: vs || VS, fragmentShader: TB.COMMON + '#define LAMP 5.\n#define ONC 9.\n' + (def || '') + LIB + GRAIN + frag, side: THREE.DoubleSide, alphaToCoverage: true, ...rest }); };
   const put = (geo, mat, matrix) => { const n = geo.attributes.position.count; for (const [k, s] of [['aAO', 1], ['aBack', 1], ['uv', 2]]) if (!geo.attributes[k]) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * s).fill(k === 'aAO' ? 1 : 0), s)); if (matrix) geo.applyMatrix4(matrix); const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; cabin.add(m); return m; };
   put(D.geo, make(DASHF, { def: '#define ON_DASH\n' })).name = 'dash';
@@ -279,6 +311,11 @@ TB.makeCab = async function () {
   const LOOK = { BlackPlastic: [[.0075, .0075, .008], { r: .72, g: .25 }], BlackGloss: [[.005, .005, .006], { r: .2 }], Under: [[.003, .003, .003], { r: 1 }], Chrome: [[.20, .205, .215], { m: 1, r: .26 }], Trim: [[.085, .085, .09], { m: .9, r: .40 }], Dash: [[.0095, .0095, .010], { r: .55, g: .6 }], DashSoft: [[.0105, .0104, .0108], { r: .57, g: .7 }], Leather: [[.011, .0108, .0108], { r: .48, g: .55 }], Seat: [[.0150, .0150, .0155], { r: .5, g: .7 }], Headliner: [[.025, .0243, .024], { r: 1, fab: 1 }], Carpet: [[.007, .007, .0075], { r: 1, fab: 1 }], Button: [[.009, .009, .010], { r: .45 }], Lit: [[.05, .06, .07], { r: .5 }] };
   const EXT = { Paint: { c: [.2, .008, .012], r: .3, coat: 1, ext: 1 }, BlackPlastic: { c: [.010, .010, .011], r: .6, ext: 0 }, Under: { c: [.004, .004, .004], r: 1, ext: 0 } };
   const T = window.SHELL, buf = Uint8Array.from(atob(T.data), (c) => c.charCodeAt(0)).buffer, pad = (n) => (n + 3) & ~3; T.data = '';
+  // front fenders: they pick up the hood's edge across a shut line, square off at the shoulder and run back to the pillars
+  { const edge = [[-2.62, 1.196], [-2.54, 1.212], [-2.42, 1.230], [-2.30, 1.254], [-2.18, 1.271], [-2.06, 1.285], [-1.94, 1.298], [-1.82, 1.308], [-1.70, 1.317], [-1.58, 1.325], [-1.46, 1.332], [-1.34, 1.338], [-1.22, 1.344], [-1.0, 1.350], [-.90, 1.350]], top = (z) => { let i = 1; while (i < edge.length - 1 && edge[i][0] < z) i++; const [a, b] = edge[i - 1], [c, d] = edge[i]; return b + (d - b) * TB.clamp((z - a) / (c - a), 0, 1); };
+    const cut = [[.852, -.045], [.864, -.040], [.8665, -.006], [.871, -.0015], [.890, .000], [.925, -.004], [.955, -.013], [.976, -.028], [.989, -.050], [.996, -.085], [1.000, -.15], [1.001, -.26]];
+    for (const sg of [-1, 1]) { const g = H.sheet(cut.length - 1, 44, (u, v) => { const [x, y] = cut[Math.round(u * (cut.length - 1))], z = -2.62 + 1.70 * v, nose = TB.ss(-2.30, -2.62, z); return [sg * (x - .10 * nose * TB.ss(.86, 1, x)), top(z) + y - .05 * nose, z]; }, sg < 0); g.setAttribute('aAO', new THREE.BufferAttribute(Float32Array.from({ length: g.attributes.position.count }, (_, i) => i % cut.length < 2 ? .08 : 1), 1));
+      const m = new THREE.Mesh(g, TB.cabMat(EXT.Paint)); m.frustumCulled = false; m.layers.set(1); m.name = 'out:fender'; m.material.uniforms.uC.value = out.paint; root.add(m); } }
   const MOVE = { col: new THREE.Matrix4().makeTranslation(-.015, .040, .010) };
   for (const p of T.parts) { let o = p.o; const pos = new Int16Array(buf, o, p.nv * 3); o = pad(o + p.nv * 6); const nor = new Int8Array(buf, o, p.nv * 4); o += p.nv * 4; const ao = new Uint8Array(buf, o, p.nv); o = pad(o + p.nv); const ix = p.w === 4 ? new Uint32Array(buf, o, p.ni) : new Uint16Array(buf, o, p.ni);
     const g = new THREE.BufferGeometry(), f = new Float32Array(p.nv * 3), n = new Float32Array(p.nv * 3), a = new Float32Array(p.nv); for (let i = 0; i < p.nv; i++) { for (let k = 0; k < 3; k++) { f[i * 3 + k] = pos[i * 3 + k] * T.scale; n[i * 3 + k] = nor[i * 4 + k] / 127; } a[i] = ao[i] / 255; } g.setAttribute('position', new THREE.BufferAttribute(f, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('aAO', new THREE.BufferAttribute(a, 1)); g.setIndex(new THREE.BufferAttribute(ix, 1));
@@ -286,17 +323,36 @@ TB.makeCab = async function () {
     if (p.g === 'mir') continue; const [c, k] = LOOK[p.m] || LOOK.Dash, tri = (keep) => { const o = []; for (let i = 0; i < ix.length; i += 3) if ([0, 1, 2].every((q) => { const v = ix[i + q] * 3; return keep(f[v], f[v + 1], f[v + 2]); })) o.push(ix[i], ix[i + 1], ix[i + 2]); return o; };
     if (p.g === 'in' && p.m !== 'Headliner' && p.m !== 'Seat') { // the driver's door is the passenger's, seen in a mirror; its handle comes from the photo
       const o = tri((x, y, z) => x > .70 && z > -1.09 && z < -.018 && y < 1.36 && !(p.m === 'Chrome' && y > 1.3) && !(z < -.73 && x < .865 && y > 1.01 && y < 1.26 && p.m !== 'Dash' && p.m !== 'DashSoft') && !(z < -.40 && y > 1.16 && y < 1.22 && (p.m === 'Chrome' || p.m === 'Under')));
-      if (o.length) { const m = g.clone(), a = m.attributes.position.array, b = m.attributes.normal.array; const sill = (z) => { const p = 1.331 + .19 * (z + .629), q = 1.351; return -.02 * Math.log(Math.exp(-p / .02) + Math.exp(-q / .02)); }, up = m.attributes.aAO.array; for (let i = 0; i < a.length; i += 3) { const y = a[i + 1], t = TB.ss(1.16, 1.33, y); a[i] = -a[i] - .034 * TB.ss(1.06, 1.22, y); a[i + 1] += (sill(a[i + 2]) + .004 - 1.352) * t; b[i] = -b[i]; const hole = a[i + 2] < -.36 && y > 1.12 && y < 1.26 ? 1 : 0; up[i / 3] = TB.mix(up[i / 3], 1, Math.max(t * .85, hole * .9)); } for (let i = 0; i < o.length; i += 3) { const t = o[i]; o[i] = o[i + 1]; o[i + 1] = t; } m.setIndex(o); put(m, shell(c.map((v) => v * 1.35), { ...k, def: '#define CLIPPED\n' })).name = 'doorL:' + p.m; } }
+      if (o.length) { const m = g.clone(), a = m.attributes.position.array, b = m.attributes.normal.array; const sill = (z) => { const p = 1.331 + .19 * (z + .629), q = 1.351; return -.02 * Math.log(Math.exp(-p / .02) + Math.exp(-q / .02)); }, up = m.attributes.aAO.array; for (let i = 0; i < a.length; i += 3) { const y = a[i + 1], t = TB.ss(1.16, 1.33, y); a[i] = -a[i] - .034 * TB.ss(1.06, 1.22, y); a[i + 1] += (sill(a[i + 2]) + .004 - 1.352) * t; b[i] = -b[i]; const hole = a[i + 2] < -.36 && y > 1.12 && y < 1.26 ? 1 : 0; up[i / 3] = TB.mix(up[i / 3], 1, Math.max(t * .85, hole * .9)); } for (let i = 0; i < o.length; i += 3) { const t = o[i]; o[i] = o[i + 1]; o[i + 1] = t; } m.setIndex(o); put(m, shell(c.map((v) => v * 1.35), { ...k, def: '#define CLIPPED\n' + (/^Dash/.test(p.m) ? '#define FITTED\n' : '') })).name = 'doorL:' + p.m; } }
     if (p.m === 'Under' && p.g === 'in') { const bad = (x, y) => y > .919 && y < .948 && Math.abs(x) > .57 && Math.abs(x) < .68, o = []; for (let i = 0; i < ix.length; i += 3) { const v = ix[i] * 3; if (!bad(f[v], f[v + 1])) o.push(ix[i], ix[i + 1], ix[i + 2]); } g.setIndex(o); }
-    put(g, shell(c, p.m === 'Seat' ? { ...k, def: '#define SEAT\n' } : k), MOVE[p.g]).name = p.g + ':' + p.m; }
+    put(g, shell(c, p.m === 'Seat' ? { ...k, def: '#define SEAT\n' } : /^Dash/.test(p.m) && p.g === 'in' ? { ...k, def: '#define FITTED\n' } : k), MOVE[p.g]).name = p.g + ':' + p.m; }
   { const g = new THREE.BoxGeometry(1.84, .75, 2.30); g.translate(0, .955, .02); put(g, shell([.008, .008, .0085], { r: 1, fab: 1, side: THREE.BackSide })).name = 'tub'; }
   put(H.header(), shell([.025, .0243, .024], { r: 1, fab: 1, side: THREE.DoubleSide })).name = 'header';
   { const g = new THREE.TorusGeometry(.450 * WS, .0170, 18, 110); g.scale(1, 1, .86); g.translate(0, 0, -.003); put(g, shell([.0095, .0095, .0098], { r: .5, g: .5, local: steerM })).name = 'rimBack'; const h = new THREE.CylinderGeometry(.075, .045, .07, 40, 1); h.rotateX(Math.PI / 2); h.translate(0, -.006, -.066); put(h, shell([.007, .007, .007], { r: .8, local: steerM })).name = 'hubBack'; }
+  { // the column shifter: a stalk from behind the wheel, a soft-touch grip with a bright collar, and the +/- rocker
+    const L = shiftM, A = new THREE.Vector3(0, 0, 0), B = new THREE.Vector3(.050, .040, .006), C = new THREE.Vector3(.088, .070, .012), ax = C.clone().sub(B).normalize(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax), at2 = (t) => C.clone().addScaledVector(ax, t);
+    put(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(A, B, C), 20, .0058, 14), shell([.0085, .0085, .009], { r: .42, local: L })).name = 'lever';
+    const lathe = (pts, sx, sz, t) => { const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r * .86, y * .80)), 36); g.scale(sx, 1, sz); g.applyQuaternion(q); const p = at2(t); g.translate(p.x, p.y, p.z); return g; };
+    put(lathe([[.0068, -.0045], [.0088, -.0035], [.0092, -.0010], [.0092, .0012], [.0086, .0030]], 1.08, .96, 0), shell([.060, .062, .066], { r: .30, m: 1, local: L })).name = 'collar';
+    put(lathe([[.0084, 0], [.0096, .006], [.0112, .018], [.0126, .034], [.0132, .050], [.0127, .062], [.0106, .071], [.0066, .076], [0, .0775]], 1.12, .90, .002), shell([.0125, .0125, .0130], { r: .52, g: .5, local: L, side: THREE.DoubleSide })).name = 'grip';
+    const rk = new THREE.SphereGeometry(1, 24, 14); rk.scale(.0036, .0085, .0018); rk.applyQuaternion(q); { const p = at2(.034); rk.translate(p.x - .001, p.y + .002, p.z + .0098); } put(rk, shell([.017, .0175, .0185], { r: .40, local: L })).name = 'rocker'; }
   // the driver's hands: each holds its place on the rim until the wheel has turned too far for the arm, then lets it slide through
   const HR = .4495 * WS, { g: hg, wrist: WR } = H.hand(TB.R.level > 1 ? .0032 : .0025), lg = hg.clone(); { const f = (k) => { const a = lg.attributes[k].array; for (let i = 0; i < a.length; i += 3) a[i] = -a[i]; }; f('position'); f('normal'); const a = lg.index.array; for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; } }
-  const hands = [-1, 1].map((sg) => { const M = { value: new THREE.Matrix4() }, A = { value: new THREE.Matrix4() }, u = { uSg: { value: sg } }, m = put(sg < 0 ? lg : hg, make(GLOVEF, { vs: VSQ, local: M, alphaToCoverage: false, u })), s = put(H.sleeve(sg * 4 + 5), make(GLOVEF, { vs: VSQ, def: '#define SLEEVE\n', local: A, alphaToCoverage: false, u })); m.name = 'hand' + sg; s.name = 'sleeve' + sg; return { sg, M, A, m, s, w: new THREE.Vector3(WR[0] * sg, WR[1], WR[2]), el: new THREE.Vector3(-.435 + sg * .285, 1.015, -.075), at: sg < 0 ? -.20 : .24 }; });
-  const hv = new THREE.Vector3(), hx = new THREE.Vector3(), hy = new THREE.Vector3(), hz = new THREE.Vector3(), hm = new THREE.Matrix4(); out.showHands = (on) => { for (const h of hands) h.m.visible = h.s.visible = !!on; };
-  const grip = (a) => { for (const h of hands) { const lim = 1.02, r = lim * Math.tanh(a / lim) * (1 + .10 * h.sg * Math.sign(a)); h.M.value.copy(tilt).multiply(hm.makeRotationZ(h.at - r)).multiply(hm.makeTranslation(h.sg * HR, 0, 0)); hv.copy(h.w).applyMatrix4(h.M.value); hy.copy(h.el).sub(hv); const L = hy.length(); hy.normalize(); hz.set(0, 0, 1).addScaledVector(hy, -hy.z).normalize(); hx.crossVectors(hy, hz); hv.addScaledVector(hy, -.022); h.A.value.makeBasis(hx, hy.multiplyScalar(L + .05), hz).setPosition(hv); } };
+  const hands = [-1, 1].map((sg) => { const M = { value: new THREE.Matrix4() }, A = { value: new THREE.Matrix4() }, op = { value: 0 }, u = { uSg: { value: sg }, uOpen: op }, m = put(sg < 0 ? lg : hg, make(GLOVEF, { vs: VSH, local: M, alphaToCoverage: false, u })), s = put(H.sleeve(sg * 4 + 5), make(GLOVEF, { vs: VSQ, def: '#define SLEEVE\n', local: A, alphaToCoverage: false, u })); m.name = 'hand' + sg; s.name = 'sleeve' + sg; return { sg, M, A, op, m, s, w: new THREE.Vector3(WR[0] * sg, WR[1], WR[2]), el: new THREE.Vector3(-.435 + sg * .285, 1.015, -.075), at: sg < 0 ? -.20 : .24, u: 0, t: -1, len: 0 }; });
+  const hv = new THREE.Vector3(), hx = new THREE.Vector3(), hy = new THREE.Vector3(), hz = new THREE.Vector3(), hm = new THREE.Matrix4(), he = new THREE.Vector3(), hr = new THREE.Euler(); out.showHands = (on) => { for (const h of hands) h.m.visible = h.s.visible = !!on; };
+  // u: how far a hand has travelled up (+) or down (-) the rim from its resting place, in radians
+  const LOW = -1.22, TOP = .98; let was = 0, om = 0, calm = 0, far = false; const [hl, hr2] = hands; hl.o = hr2; hr2.o = hl;
+  const go = (h, to, w) => { Object.assign(h, { t: 0, from: h.u, to, dur: TB.clamp(.36 - .024 * w + .05 * Math.abs(to - h.u), .15, .42) }); };
+  const place = (h, lift) => { const u = h.u, up = Math.max(0, u), sg = h.sg; h.op.value = lift;
+    h.M.value.copy(tilt).multiply(hm.makeRotationZ(h.at + u * sg)).multiply(hm.makeTranslation(sg * (HR + .013 * lift), 0, .030 * lift)).multiply(hm.makeRotationFromEuler(hr.set(.10 * lift, -sg * (.42 * up + .10 * lift), -sg * .27 * u, 'YZX')));
+    // the forearm keeps its length: the elbow swings with the hand instead of the sleeve stretching
+    hv.copy(h.w).applyMatrix4(h.M.value); if (!h.len) h.len = h.el.distanceTo(hv); if (!h.w0) h.w0 = hv.clone(); he.copy(hv).sub(h.w0); he.set(he.x * .30, he.y * .45, he.z * .3).add(h.el); hy.copy(he).sub(hv).normalize(); const L = h.len; hz.set(0, 0, 1).addScaledVector(hy, -hy.z).normalize(); hx.crossVectors(hy, hz); hv.addScaledVector(hy, -.022); h.A.value.makeBasis(hx, hy.multiplyScalar(L + .05), hz).setPosition(hv); };
+  // Small corrections: both hands stay put. Bigger turns are fed through the hands: one pulls while the other lets go, slides back along
+  // the rim and takes a new hold. When the wheel spins back by itself it runs through loose fingers.
+  const grip = (a, dt) => { const da = a - was; was = a; if (!dt) { for (const h of hands) place(h, 0); return; } om += (da / dt - om) * Math.min(1, dt * 18); const w = Math.abs(om), slip = TB.ss(9.5, 14, w); calm = w < .7 ? calm + dt : 0; const wide = far = Math.abs(a) > (far ? 1.35 : 1.70);
+    for (const h of hands) { if (h.t < 0) { h.u += -da * h.sg * (1 - slip); h.u += (0 - h.u) * slip * Math.min(1, dt * 7); h.u = TB.clamp(h.u, wide ? LOW - .22 : -1.62, wide ? TOP + .16 : 1.62); } }
+    if (slip < .4) { const c = hands.filter((h) => h.t < 0).map((h) => { const d = -om * h.sg, rem = d < 0 ? h.u - LOW : TOP - h.u; return { h, d, rem }; }).sort((p, q) => p.rem - q.rem)[0], other = c && (c.h.o.t < 0 || c.h.o.t > .82 * c.h.o.dur); if (c && other) { if (wide && w > .9 && c.rem < .10 + w * .055) go(c.h, c.d < 0 ? TOP - .14 : LOW + .16, w); else if (calm > .28) { const f = Math.abs(hl.u) > Math.abs(hr2.u) ? hl : hr2; if (Math.abs(f.u - (wide ? 0 : TB.clamp(-a * f.sg, -1.6, 1.6))) > .50 && f.t < 0 && f.o.t < 0) { go(f, wide ? 0 : TB.clamp(-a * f.sg, -1.6, 1.6), 0); calm = 0; } } } }
+    for (const h of hands) { let lift = .30 * slip; if (h.t >= 0) { h.t += dt; const p = Math.min(1, h.t / h.dur), q = p * p * (3 - 2 * p); h.u = h.from + (h.to - h.from) * q; lift = Math.pow(Math.sin(p * Math.PI), .75); if (p >= 1) { h.t = -1; lift = 0; } } h.lift = (h.lift || 0) + (lift - (h.lift || 0)) * Math.min(1, dt * 45); place(h, h.lift); } };
   { // rear-view mirror: aimed so the driver looks out through the middle of the back glass
     const C = new THREE.Vector3(-.112, 1.645, -.722), to = new THREE.Vector3(0, 1.575, 1.12).sub(C).normalize(), n = to.add(out.eye.clone().sub(C).normalize()).normalize(), M = new THREE.Matrix4().lookAt(n, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).setPosition(C);
     put(H.mirror(), make(MIRF, { alphaToCoverage: false, u: { uMN: { value: n }, uMC: { value: C } } }), M).name = 'mirrorFace'; }
@@ -323,7 +379,9 @@ TB.makeCab = async function () {
   out.mask = (on) => { U2.uMask.value = on ? 1 : 0; for (const w of wipers) w.visible = !on; for (const c of cabin.children) c.material.colorWrite = !on; };
   // only the few lamps near enough to light the cab are worth shading
   out.lamps = (pos, col) => { const o = pos.map((p, i) => [p.lengthSq(), i]).sort((a, b) => a[0] - b[0]); for (let k = 0; k < 3; k++) { const [d, i] = o[k]; U2.uKP.value[k].copy(pos[i]); U2.uKC.value[k].copy(col[i]).multiplyScalar(1 - TB.ss(500, 1100, d)); } };
-  const rz = new THREE.Matrix4(); out.steer = (a) => { steerM.value.copy(tilt).multiply(rz.makeRotationZ(-a)); grip(a); }; out.steer(0);
+  const rz = new THREE.Matrix4(); out.steer = (a, dt = 0) => { steerM.value.copy(tilt).multiply(rz.makeRotationZ(-a)); grip(a, dt); }; out.hands = hands; out.steer(0);
+  // the lever swings down from P to D and rests a notch lower in M
+  let lev = 0; out.gear = (g, dt) => { const to = { P: .30, R: .20, N: .10, D: 0, M: -.09 }[g] ?? 0; lev += (to - lev) * Math.min(1, dt * 11); shiftM.value.makeRotationZ(lev).setPosition(-.335, 1.268, -.655 + .02 * Math.min(1, Math.abs(to - lev) * 8)); };
   const SHOW = { tach: 6.15, speed: 143 }; out.setGauges = (s) => { const n = U2.uNd.value, f = (k) => { const r = RNG[k]; return (-SW + 2 * SW * TB.clamp((s[k] - r[0]) / (r[1] - r[0]), -.03, 1.03)) * D2R; }; n[0] = at.tach(Math.min(SHOW.tach, s.rpm / 1000)); n[1] = at.speed(Math.min(SHOW.speed, s.mph)); Object.keys(SMALL).forEach((k, i) => { n[i + 2] = f(k); }); };
   let dicKey = '', scrKey = ''; const type = (c, t, x, y, s, col = WHITE, w = 600, al = 'center') => { c.fillStyle = col; c.font = `${w} ${s}px ${F}`; c.textAlign = al; c.textBaseline = 'middle'; c.fillText(t, x, y + s * .06); };
   out.drawDIC = (s) => {
@@ -342,6 +400,11 @@ TB.makeCab = async function () {
     for (let i = 0; i < 24; i++) { const h = 8 + 150 * (s.bars[i] || 0); c.fillStyle = `rgba(${90 + i * 5},${160 + i * 2},255,${.4 + .5 * i / 24})`; c.beginPath(); c.roundRect(640 + i * 19.5, 262 - h, 12, h, 3); c.fill(); } type(c, s.vol, W - 60, 340, 36, '#9fb8d4', 500, 'right');
     s.presets.forEach((p, i) => { const x = 40 + i * 275, on = i === s.on; c.fillStyle = on ? '#17345c' : '#070d19'; c.strokeStyle = on ? '#8fbdf2' : '#2c4668'; c.lineWidth = 4; c.beginPath(); c.roundRect(x, 398, 258, 186, 20); c.fill(); c.stroke(); c.save(); c.translate(x + 129, 466); c.scale(1.35, 1.35); c.strokeStyle = c.fillStyle = WHITE; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; ICON[[1, 1, 0, 3][i]](c); c.restore(); type(c, p, x + 129, 548, 40, WHITE, 500); }); st.needsUpdate = true;
   };
+  // what a fingertip lands on: a point on the dash, as a pixel of the photo
+  const rc = new THREE.Raycaster(), dashM = cabin.children.find((m) => m.name === 'dash'); out.poke = (ndc, cam) => {
+    rc.setFromCamera(ndc, cam); const back = cabin.matrix.clone().invert(); rc.ray.applyMatrix4(back); const was = dashM.matrixWorld.clone(); dashM.matrixWorld.identity(); const h = rc.intersectObject(dashM, false)[0]; dashM.matrixWorld.copy(was); if (!h) return null;
+    const p = h.point, x = p.x - H.EYE[0], y = p.y - H.EYE[1], z = p.z - H.EYE[2], c = Math.cos(H.P), n = Math.sin(H.P), vy = y * c + z * n, vz = -y * n + z * c, px = H.CX0 + H.F * x / -vz, py = H.CY0 - H.F * vy / -vz, u = (px - SCR[0]) / SCR[2] * 1164, v = (py - SCR[1]) / SCR[3] * 620;
+    if (u < -20 || u > 1184 || v < -20 || v > 640) return { px, py }; return { px, py, screen: true, preset: v > 375 ? TB.clamp(Math.floor((u - 31) / 275), 0, 3) : -1 }; };
   return out;
 };
 }

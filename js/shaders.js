@@ -62,7 +62,7 @@ vec3 oncoming(vec3 P,vec3 N,float wrap){vec3 o=vec3(0.);for(int i=0;i<2;i++){if(
 vec3 lampLight(vec3 P,vec3 N,float wrap){vec3 o=vec3(0.);
   for(int i=0;i<LN;i++){vec3 r=uLP[i].xyz-P;float d2=dot(r,r),inv=inversesqrt(d2);vec3 l=r*inv;
     float down=mix(1.,smoothstep(-.15,.55,l.y),step(.5,uLP[i].w));o+=uLC[i]*down*max(mix(dot(N,l),1.,wrap),0.)/(d2+3.);}
-  vec3 t=P-uTP;float td=dot(t,t);vec3 tn=t/sqrt(td+1e-4);o+=uTC*smoothstep(-.05,.6,dot(tn,uTF))*max(mix(dot(N,-tn),1.,wrap),0.)/(td+2.5);
+  vec3 t=P-uTP;float td=dot(t,t);vec3 tn=t/sqrt(td+1e-4);o+=uTC*smoothstep(-.05,.6,dot(tn,uTF))*max(mix(dot(N,-tn),1.,wrap),0.)/(td+2.5)*(18./(td*.12+18.));
   return o+oncoming(P,N,wrap);}
 vec3 skyAmb(vec3 N){return mix(uAmb*.35,uAmb+uAur*.55,.5+.5*N.y);}
 // height fog, with halos round lamps solved in closed form
@@ -76,7 +76,7 @@ vec3 halos(vec3 o,vec3 d,float T){vec3 s=vec3(0.);
 vec3 inlineFog(vec3 c,vec3 P){if(uPass<.5||length(P-uEye)<2.6)return c;vec3 d=P-uEye;float T=length(d);d/=T;float k=exp(-fogTau(0.,d.y,T));
   c=c*k+uFogC*(1.-k)+halos(uEye,d,T);
   // spray hanging behind the truck, lit by the tail lamps
-  return c+uTC*.010*(1.-exp(-T*.10))*(.6+.8*texture2D(uNz,d.xy*1.5+uT*vec2(.11,-.23)).r)*smoothstep(.45,-.12,d.y);}
+  return c+uTC*.0042*(1.-exp(-T*.10))*exp(-T*.03)*(.6+.8*texture2D(uNz,d.xy*1.5+uT*vec2(.11,-.23)).r)*smoothstep(.45,-.12,d.y);}
 `;
 const VCOMMON = COMMON.replace(/gl_FragCoord/g, 'vec4(0.)');
 const world = (o) => new THREE.ShaderMaterial({ ...o, uniforms: { ...U, ...(o.uniforms || {}) }, vertexShader: VCOMMON + o.vertexShader, fragmentShader: COMMON + o.fragmentShader });
@@ -118,45 +118,78 @@ function hideTexture() {
 }
 
 // ---------- snow ground and road ----------
+// The surface is a real height field, a few centimetres deep: wheel tracks with pushed-up edges, crumbled snow between them, clods along
+// the ploughed banks. Headlights sit barely a metre up, so those few centimetres throw long shadows, and that is what makes it read as snow.
 const terrainMat = () => world({
   vertexShader: `attribute vec3 aR; varying vec3 vP,vN,vR; void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;vN=normal;vR=aR;gl_Position=projectionMatrix*viewMatrix*w;}`,
   fragmentShader: `varying vec3 vP,vN,vR;
+// how far from the middle of the nearest wheel track. Each pass took a slightly different line
+float lane(vec2 q){float y=q.y*.1309,g=q.x>0.?0.:2.4;float w=.17*sin(y+g)+.085*sin(y*2.+1.7+g*2.)+.035*sin(y*5.+g*3.)+vR.z*.5;float x=abs(q.x-w);return min(abs(x-.98),abs(x-2.72));}
+float lane2(vec2 q){float y=q.y*.1309,g=q.x>0.?1.1:4.;float w=.30*sin(y+3.1+g)+.16*sin(y*3.+g)+.12-vR.z*.6;float x=abs(q.x-w);return min(abs(x-1.12),abs(x-2.86));}
+float onRoad(vec2 q){return smoothstep(4.30,3.75,abs(q.x));}
+float height(vec2 q,float lod){float r=onRoad(q);vec4 b=texture2D(uNz,q/3.),c=texture2D(uNz,q/1.);float t=lane(q)+(b.a-.5)*.10+(c.a-.5)*.09,tr=smoothstep(.250,.140,t)*r,t2=(1.-smoothstep(.11,.20,lane2(q)+(c.a-.5)*.10))*r*(1.-tr);
+  float berm=exp(-(t-.285)*(t-.285)/.0032)*r;float crumb=(c.r-.45)*.050+(b.r-.45)*.045;
+#if LITE<2
+  if(lod>.02){vec4 d=texture2D(uNz,q/.375+.37);crumb+=(d.r-.45)*.026*lod;}
+#endif
+  float bank=smoothstep(4.1,5.0,abs(q.x))*smoothstep(8.5,6.0,abs(q.x));float clod=smoothstep(.44,.70,c.a*.45+b.r*.55)*(.045+.09*texture2D(uNz,q/6.+.3).a)*bank;
+  return (berm*.022*(.4+1.2*b.r)-tr*.034-t2*.015)+crumb*(1.-tr*.86)*(1.-t2*.45)*mix(.75,.80,r)+clod;}
 void main(){
   if(uPass>1.5){gl_FragColor=vec4(1.);return;}
   vec2 q=vec2(vR.y,vR.x); float a=abs(vR.y); vec3 N=normalize(vN); float dist=length(vP-uEye);
+  // the road's own across and along directions, from how the surface is laid out on screen
+  vec3 px=dFdx(vP),py=dFdy(vP);vec2 rx=dFdx(q),ry=dFdy(q);float dt=rx.x*ry.y-rx.y*ry.x;vec3 T=(px*ry.y-py*rx.y)*sign(dt),B=(py*rx.x-px*ry.x)*sign(dt);T=normalize(T-N*dot(T,N)+1e-6);B=normalize(B-N*dot(B,N)+1e-6);
   vec4 n0=texture2D(uNz,q/12.),n1=texture2D(uNz,q/3.),n2=texture2D(uNz,q/.75+.37),nl=texture2D(uNz,q/48.);
-  // packed wheel tracks: two per lane, wandering a little
-  float wob=(texture2D(uNz,vec2(.21,vR.x/48.)).r-.5)*.55;
-  float t=min(min(abs(vR.y-wob-.98),abs(vR.y-wob-2.72)),min(abs(vR.y-wob+.98),abs(vR.y-wob+2.72)));
-  float onroad=smoothstep(4.35,3.7,a+(n1.r-.5)*.8);
-  float track=(1.-smoothstep(.16,.46,t+(n1.a-.5)*.25))*onroad;
-  float bare=smoothstep(.56,.70,nl.a+vR.z*.55-(1.-track)*.30+(n0.r-.5)*.35)*onroad;       // asphalt and ice showing through
-  float loose=(1.-track)*onroad;
-  vec2 g=(n0.gb-.5)*1.1*(1.-onroad*.6)+(n1.gb-.5)*(.9-.55*track)+(n2.gb-.5)*(.75-.35*track)*exp(-dist*.05);
-  // tread ribs pressed into the packed snow
-  float rib=sin(vR.x*62.8)*.10*track*exp(-dist*.12); g*=mix(1.,.30,bare); g.y+=rib*(1.-bare);
-  vec3 T=normalize(cross(vec3(0.,0.,1.),N)),B=cross(N,T);
-  N=normalize(N-(T*g.x+B*g.y)*.80);
-  vec3 V=normalize(uEye-vP);
-  float fine=n2.a*.10+n1.r*.12;
-  vec3 snow=mix(vec3(.70,.76,.84),vec3(.86,.89,.93),n0.r)-fine;
-  vec3 pack=vec3(.30,.33,.38)+n1.r*.16;snow=mix(snow,vec3(.60,.64,.70)+n1.r*.16,onroad*.8);
-  vec3 alb=mix(snow,pack,track*.9); alb=mix(alb,vec3(.045,.05,.058)+n2.r*.05,bare*.88);
-  alb*=mix(1.,.80,smoothstep(.62,.80,n0.a)*(1.-onroad));
-  float sh=shadowPCF(vP+N*.05); vec3 L=normalize(uHP-vP); float hI=headI(vP)*sh;
-  float ndl=max(dot(N,L),0.); float wrap=mix(.085,.04,bare);
-  vec3 ll=lampLight(vP,N,.10);vec3 dif=hI*HCOL*(ndl*(1.-wrap)+wrap*.55)*1.25+ll+skyAmb(N);
+  float onroad=onRoad(q),ca=texture2D(uNz,q).a-.5,t=lane(q)+(n1.a-.5)*.10+ca*.09,track=smoothstep(.250,.140,t)*onroad,t2=(1.-smoothstep(.11,.20,lane2(q)+ca*.10))*onroad*(1.-track);
+  float bare=smoothstep(.60,.72,nl.a+vR.z*.55-(1.-track)*.34+(n0.r-.5)*.35)*onroad;
+  float lod=exp(-dist*.055),e=mix(.10,.035,lod),h0=height(q,lod);
+#if LITE>2
+  // the lightest setting reads the slope off its neighbours on screen instead of measuring the snow twice more
+  vec2 g=clamp(vec2(dFdx(h0)*ry.y-dFdy(h0)*rx.y,dFdy(h0)*rx.x-dFdx(h0)*ry.x)/(abs(dt)<1e-9?1e-9:dt),-.40,.40)*smoothstep(30.,7.,dist);
+#else
+  vec2 g=vec2(0.);if(dist<90.)g=vec2(height(q+vec2(e,0.),lod)-h0,height(q+vec2(0.,e),lod)-h0)/e;
+#endif
+  g+=(n2.gb-.5)*.36*(1.-.65*track)*lod+(n0.gb-.5)*.55*(1.-onroad);
+  // tread blocks pressed into the packed snow
+  float tw=(t-.0)*30.,rib=sin(vR.x*50.265+sin(tw)*1.3)*track*exp(-dist*.16);g.y+=rib*.16*(1.-bare);g*=mix(1.,.35,bare);
+  vec3 N0=N;N=normalize(N-(T*g.x+B*g.y));
+  vec3 V=normalize(uEye-vP),L=normalize(uHP-vP);
+  // crumbs and track edges shade whatever lies behind them, seen from the lamps
+  float hs=1.;
+#if LITE<3
+  float hR=headI(vP);
+  if(hR>.002&&dist<75.){vec2 l2=vec2(dot(L,T),dot(L,B));float ll=max(length(l2),1e-3),sl=max(dot(L,N0),.004)/ll;l2/=ll;float oc=0.;
+#if LITE==0
+    for(int i=0;i<4;i++){float s=i==0?.06:i==1?.15:i==2?.34:.75;
+#elif LITE==1
+    for(int i=0;i<3;i++){float s=i==0?.08:i==1?.24:.62;
+#else
+    for(int i=0;i<1;i++){float s=.22;
+#endif
+      oc=max(oc,(height(q+l2*s,lod)-h0-s*sl)/(.006+s*.035));}
+    hs=1.-.88*clamp(oc,0.,1.)*mix(1.,.55,smoothstep(20.,70.,dist));}
+#endif
+  float crush=clamp(.5+(h0+.012)*13.,0.,1.);
+  vec3 snow=mix(vec3(.62,.67,.75),vec3(.84,.87,.92),n0.r*.6+n1.r*.4);
+  vec3 mid=mix(vec3(.40,.43,.48),vec3(.72,.75,.80),crush*.75+n2.a*.25);
+  vec3 pack=mix(vec3(.20,.225,.26),vec3(.36,.39,.44),n1.r*.7+n2.r*.3);
+  vec3 alb=mix(snow,mid,onroad*.9);alb=mix(alb,pack,max(track*.94,t2*.55));alb=mix(alb,vec3(.040,.045,.052)+n2.r*.05,bare*.90);
+  alb*=mix(1.,.80,smoothstep(.62,.80,n0.a)*(1.-onroad));alb*=.82+.18*smoothstep(.0,.5,crush);
+  float sh=shadowPCF(vP+N0*.05)*hs;float hI=headI(vP)*sh;
+  // light arrives almost level, so the lie of each crumb matters more than the lie of the land
+  float ndl=max(dot(N,L),0.),flat_=max(dot(N0,L),.0);float wrap=mix(.040,.030,bare);
+  vec3 ll=lampLight(vP,N,.10);vec3 dif=hI*HCOL*(min(ndl,flat_*2.2+.10)*(1.-wrap)+wrap)*1.32+ll+skyAmb(N)*(.75+.25*crush);
   vec3 c=alb*dif;
   // ice shine: lamps smear toward the eye
-  float gl=mix(track*.30,1.,bare); float pw=mix(26.,140.,bare);
+  float gl=mix(track*.34,1.,bare); float pw=mix(30.,140.,bare);
   if(gl>.02)for(int i=0;i<LN;i++){vec3 r=uLP[i].xyz-vP;float d2=dot(r,r);vec3 H=normalize(normalize(r)+V);c+=uLC[i]*pow(max(dot(N,H),0.),pw)*gl*.55/(d2+3.)*(1.+pw*.05);}
   for(int i=0;i<2;i++){if(uOP[i].w<=0.)continue;vec3 r=uOP[i].xyz-vP;float d2=dot(r,r);r=normalize(r);vec3 H=normalize(r+V);c+=vec3(1.,.93,.8)*uOP[i].w*pow(max(dot(-r,uOF[i]),0.),5.)*pow(max(dot(N,H),0.),pw)*(gl*.5+.05)*.30/(d2+10.);}
   float fr=pow(1.-max(dot(N,V),0.),5.); c+=(uFogC+uAur*.4)*fr*gl*.55;
   // crystals that glint in the beam
-  vec2 cell=floor(q*90.);float sp=h12(cell+floor(uEye.xz*3.)*.13);c+=step(.9965,sp)*hI*HCOL*(1.-bare)*(1.-track*.6)*1.7*exp(-dist*.09);
+  vec2 cell=floor(q*90.);float sp=h12(cell+floor(uEye.xz*3.)*.13);c+=step(.9965,sp)*hI*HCOL*(1.-bare)*(1.-track*.6)*1.5*exp(-dist*.09);
   // wind dragging loose snow over the surface
   vec2 dr=vec2(q.x/7.+uT*.55*sign(uWind.x),q.y/16.+uT*.10);float s1=texture2D(uNz,dr).r*texture2D(uNz,dr*2.3+.4).a;
-  float veil=smoothstep(.20,.46,s1)*(.25+.75*uStorm)*smoothstep(7.,3.,a);if(veil>.01)c=mix(c,vec3(.86,.9,.95)*(hI*HCOL*.17+ll*1.05+uAmb*1.2),veil*.62);
+  float veil=smoothstep(.22,.48,s1)*(.12+.70*uStorm)*smoothstep(7.,3.,a);if(veil>.01)c=mix(c,vec3(.86,.9,.95)*(hI*HCOL*.10+ll*1.05+uAmb*1.2),veil*.50);
   gl_FragColor=vec4(inlineFog(c,vP),1.);
 }` });
 
@@ -182,7 +215,7 @@ void main(){vec4 t=texture2D(map,vU);float al=t.a;if(uPass>1.5){if(al<uCut)disca
   if(vU.x<.0113&&abs(vU.y-.539)<.0012){vec2 bq=vec2(vU.x*900.+vTint.x*7.,vP.y*1.1);float b1=texture2D(uNz,bq*vec2(.10,.35)).r,b2=texture2D(uNz,bq*vec2(.31,1.9)).a;alb=vec3(.105,.074,.054)*(.35+1.5*b1*b2);alb=mix(alb,vec3(.74,.80,.88),smoothstep(.62,.74,b1*.6+b2*.25+.20*N.x));}
   vec3 L=normalize(uHP-vP);float hI=headI(vP);float sh=hI>.0005?shadowAt(vP+L*.35,.6):1.;
   float ndl=.38+.62*abs(dot(N,L));
-  vec3 dif=hI*HCOL*sh*ndl*.95+lampLight(vP,N,.45)*.85+skyAmb(N)*.8;
+  vec3 dif=hI*HCOL*sh*ndl*1.25+lampLight(vP,N,.45)*.85+skyAmb(N)*(1.05+.75*snow);
   vec3 c=alb*dif*mix(.22,1.,vO);
   gl_FragColor=vec4(inlineFog(c,vP),al);}` });
 
@@ -342,6 +375,17 @@ vec3 drops(vec2 g,float sc,float seed,float clean,float life){vec2 q=g*sc,i=floo
     float T=life*(.6+r1);float age=mod(uT+r2*T*7.,T);if(age>clean)continue;
     vec2 p=c+.5+(vec2(r1,r2)-.5)*.75;float grow=smoothstep(0.,.10,age)*smoothstep(T,T*.8,age);float R=(.08+.26*r1*r1*r1)*(.5+.5*grow)*grow;
     vec2 d=q-p;d.y*=.82;d+=(.5-vec2(h12(c+3.1),h12(c+9.4)))*.10*sin(atan(d.y,d.x)*3.+r1*6.);float l=length(d);if(l<R){float k=l/R;o=vec3(d/R*k,1.-k*k*k);}}return o;}
+// laminated glass after a blow: long cracks running out from it, short ones strung between them like a web, crushed white in the middle.
+// The cracks are thin and mostly catch light from behind, so some shine and some are only a dark hair
+vec3 broken(vec3 c,vec2 g,vec2 uv){const float N=23.;vec2 h=g-uHit;h+=(vec2(texture2D(uNz,h*.33+.1).r,texture2D(uNz,h*.33+.6).a)-.5)*.11*smoothstep(.02,.7,length(h));float r=length(h),x=(atan(h.y,h.x)/6.28318+.5)*N,i=floor(x),lo=-9.,hi=99.,jl=0.,jh=0.;
+  for(int k=-2;k<=2;k++){float q=i+float(k),m=mod(q,N),E=q+.85*(h12(vec2(m,3.))-.5);if(E<=x){if(E>lo){lo=E;jl=m;}}else if(E<hi){hi=E;jh=m;}}
+  float px=max(fwidth(g.x),fwidth(g.y)),w=max(.00055,px*.55),K=6.28318/N*r,dl=(x-lo)*K,dh=(hi-x)*K,near=min(dl,dh),j=dl<dh?jl:jh,h1=h12(vec2(j,11.)),len=uCrack*(.10+1.15*h1*h1);
+  float line=smoothstep(w*1.8,w*.5,near)*smoothstep(len,len*.75,r)*(.35+.65*h12(vec2(j,floor(r*17.)))),shade=smoothstep(w*4.,w,abs(near-w*2.4))*smoothstep(len,len*.7,r),t=(x-lo)/max(hi-lo,.01),n=0.;
+  for(int k=0;k<6;k++){float f=float(k),R=.022*pow(1.62,f),u=mix(R*(1.+.5*(h12(vec2(jl,f+20.))-.5)),R*(1.+.5*(h12(vec2(jh,f+20.))-.5)),t)-.0009*sin(t*3.14159)*f;n+=step(u,r);float on=step(.10+.13*f,h12(vec2(jl,f*3.+40.)))*step(R,uCrack*.36);line=max(line,smoothstep(w*1.6,w*.4,abs(r-u))*on*(.25+.6*h12(vec2(jl,f+60.))));}
+  // every shard sits at its own slight tilt
+  vec2 tilt=(vec2(h12(vec2(jl,n)),h12(vec2(n,jl+7.)))-.5)*smoothstep(uCrack*.42,.02,r);vec3 thru=texture2D(uSrc,uv+tilt*.030).rgb;c=mix(c,thru*(.86+.3*tilt.x),smoothstep(uCrack*.45,uCrack*.2,r));
+  vec3 glow=(texture2D(uSrc,uv+vec2(.03,.05)).rgb+texture2D(uSrc,uv-vec2(.04,.03)).rgb)*.30+uAmb*2.2+uBounce*.30;float dust=smoothstep(.040,.006,r+(texture2D(uNz,h*23.).a-.5)*.030),gr=texture2D(uNz,h*61.).r;
+  c*=1.-.45*shade*(1.-line);c+=glow*line*.85;return mix(c,glow*(.35+1.1*gr*gr),dust*.85);}
 void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz=uCam.x*uCam.y/(uCam.y-z*(uCam.y-uCam.x));
   if(dz<vZ-.012)discard;
   vec3 base=texture2D(uSrc,uv).rgb;bool ws=vN.z<-.35&&vP.z<-.45;vec3 c=base;
@@ -369,11 +413,7 @@ void main(){vec2 uv=gl_FragCoord.xy/uRes;float z=texture2D(uDepth,uv).r;float dz
     if(frost>.01){for(int i=0;i<8;i++){float a=float(i)*.785+ign(gl_FragCoord.xy)*6.28;blur+=texture2D(uSrc,uv+vec2(cos(a),sin(a))*(.008+.012*fract(float(i)*.37))).rgb;}blur/=8.;
       float fern=pow(texture2D(uNz,g*vec2(7.,7.)+n*.4).a,2.);c=mix(c,blur*(.55+.5*fern)+(uAmb*.9+uAur*.3+uBounce*.10)*(.25+fern),frost*.88);}
     c*=mix(1.,.90,film*.4);
-    if(uCrack>0.){vec2 h=g-uHit;float r=length(h),a=atan(h.y,h.x);float sec=floor(a*4.1+1.7*texture2D(uNz,h*.5).r);float e=1e3;
-      for(int k=0;k<3;k++){float A=(float(k)*2.094+.4);vec2 dd=vec2(cos(A),sin(A));}
-      float jag=(texture2D(uNz,vec2(r*2.,sec*.13)).r-.5)*.5;float ra=abs(fract((a+jag*.6)*2.7)-.5)/2.7*r;float ring=abs(fract((r+jag*.10+h12(vec2(sec,1.))*.06)*9.)-.5)/9.;
-      float ln=smoothstep(.0032,.0,ra)*smoothstep(uCrack*1.1,0.,r)+smoothstep(.0024,0.,ring)*smoothstep(.30*uCrack,.05,r);vec2 sh=vec2(h12(vec2(sec,2.))-.5,h12(vec2(sec,5.))-.5);
-      c=mix(c,texture2D(uSrc,uv+sh*.022*smoothstep(.6,.1,r)*uCrack).rgb,.8*smoothstep(uCrack,0.,r));c+=ln*(.05+uAmb*2.+uBounce*.7);}
+    if(uCrack>0.)c=broken(c,g,uv);
   }else{float n=texture2D(uNz,vP.zy*3.).r;float e=min(vP.y-1.352,1.77-vP.y);float f=smoothstep(.07,0.,e-n*.05);c=mix(base*.93,base*.45+uAmb*.6+uBounce*.02,f*.8);
     float dn=h12(floor(vP.zy*55.));}
   gl_FragColor=vec4(c,1.);}` });

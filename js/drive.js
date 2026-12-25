@@ -10,12 +10,14 @@ const upAt = (p, g) => { let u = 5700; for (let i = 1; i < UP.length; i++) if (p
 const downAt = (p, g, braking) => { const st = GEARS[g - 2] / GEARS[g - 1]; return Math.max(braking ? 1200 : 1030, Math.min(mix(.52, .66, ss(.72, .95, p)) * upAt(p, g - 1), 4300) / st); };
 TB.Truck = class {
   constructor() { this.four = 1; this.stab = 1; this.reset({ x: 0, z: 0, a: 0 }, 0, 1.9); }
-  reset(p, s, d) { Object.assign(this, { x: p.x + Math.cos(p.a) * d, z: p.z + Math.sin(p.a) * d, yaw: p.a, vx: 0, vy: 0, r: 0, wf: 0, wr: 0, s, d, gear: 1, from: 1, shift: 0, shDur: .3, dem: 0, dwell: 9, lastDir: 0, demAt: 0, wantT: 0, wantDir: 0, man: false, gp: 0, rpm: 620, steer: 0, st: 0, thr: 0, brk: 0, hb: 0, ax: 0, ay: 0, slip: 0, y: 0, vyy: 0, pitch: 0, roll: 0, vp: 0, vr: 0, rev: false, revT: 0, load: 0, surf: 0, fresh: true, thump: 0, hit: null, engineOn: 1 }); }
+  reset(p, s, d) { Object.assign(this, { x: p.x + Math.cos(p.a) * d, z: p.z + Math.sin(p.a) * d, yaw: p.a, vx: 0, vy: 0, r: 0, wf: 0, wr: 0, s, d, gear: 1, from: 1, shift: 0, shDur: .3, dem: 0, dwell: 9, lastDir: 0, demAt: 0, wantT: 0, wantDir: 0, man: false, gp: 0, rpm: 620, steer: 0, col: 0, st: 0, thr: 0, brk: 0, hb: 0, ax: 0, ay: 0, slip: 0, y: 0, vyy: 0, pitch: 0, roll: 0, vp: 0, vr: 0, rev: false, revT: 0, load: 0, surf: 0, fresh: true, thump: 0, hit: null, engineOn: 1 }); }
   update(dt, inp, road, hits) {
     const v = Math.hypot(this.vx, this.vy), sp = Math.max(Math.abs(this.vx), .1);
     // steering: keys ease in and out, the front wheels lean into a slide by themselves like a real caster does
-    const lim = clamp(Math.atan(WB * .62 * G * 1.35 / Math.max(v * v, 1)) + .045, .07, .56), rate = inp.analog ? 9 : Math.abs(inp.steer) > Math.abs(this.st) ? 2.6 : 4.2; this.st += clamp(inp.steer - this.st, -rate * dt, rate * dt);
-    const beta = this.vx > 3 ? Math.atan2(this.vy, this.vx) : 0, want = this.st * lim + clamp(beta * (.72 + .20 * this.stab), -.42, .42); this.steer = TB.damp(this.steer, clamp(want, -.58, .58), 14, dt);
+    const lim = clamp(Math.atan(WB * .62 * G * 1.35 / Math.max(v * v, 1)) + .045, .07, .56), away = Math.abs(inp.steer) > Math.abs(this.st), rate = inp.analog ? 9 : away ? mix(.80, 2.6, ss(2, 10, v)) : mix(1.5, 4.2, ss(2, 10, v)); this.st += clamp(inp.steer - this.st, -rate * dt, rate * dt);
+    const beta = this.vx > 3 ? Math.atan2(this.vy - B * this.r * (1 - ss(5, 12, v)), this.vx) : 0, want = this.st * lim + clamp(beta * (.72 + .20 * this.stab), -.42, .42); this.steer = TB.damp(this.steer, clamp(want, -.58, .58), 14, dt);
+    // the steering wheel: a turn and a half each way, quicker near the middle, and no faster than arms (or a freely spinning rim) can go
+    const ct = this.steer * (11 + 9.2 * Math.abs(this.steer)), cr = 17 * dt; this.col += clamp((ct - this.col) * (1 - Math.exp(-22 * dt)), -cr, cr);
     // pedals; holding the brake at a stop selects reverse
     let t = inp.throttle, b = inp.brake; if (this.rev) { if (inp.throttle > .1 && this.vx > -.6) this.rev = false; else { t = inp.brake; b = inp.throttle; } } else if (inp.brake > .1 && this.vx < .4) { this.revT += dt; if (this.revT > .30) { this.rev = true; this.revT = 0; } } else this.revT = 0;
     // a key is all or nothing, so holding it squeezes the pedal down: part way at once, the rest over a second or so
@@ -55,7 +57,7 @@ TB.Truck = class {
     let T = 0; if (this.engineOn) { T = torque(this.rpm) * this.thr * (1 + .85 * clamp(1 - 1.12 * geared / target, 0, 1)) - (1 - this.thr) * 62 * ss(700, 2200, this.rpm); if (this.rpm > REDLINE) T *= ss(6100, REDLINE, this.rpm); if (this.shift > 0) T *= this.lastDir > 0 ? mix(.45, .85, sk) : mix(.35, 1, sk * sk); }
     if (this.stab) { const k = Math.max(this.kr || 0, this.four ? this.kf || 0 : 0); T *= 1 - .80 * ss(.22, .55, k); }
     this.load = T > 0 ? this.thr : 0; const Tw = T * ratio * FD * .86, Tf = this.four ? Tw * .42 : 0, Tr = Tw - Tf;
-    const bf = Math.min(this.brk * 5200, .96 * mu * Nf * R), br = Math.min(this.brk * 3000, .90 * mu * Nr * R) + (this.hb ? 9000 : 0);
+    this.abs = this.brk * 5200 > .96 * mu * Nf * R && sp > 2.5; const bf = Math.min(this.brk * 5200, .96 * mu * Nf * R), br = Math.min(this.brk * 3000, .90 * mu * Nr * R) + (this.hb ? 9000 : 0);
     // tyres
     const tyre = (vl, vt, w, N) => { const q = Math.max(Math.abs(vl), 4), kx = (w * R - vl) / q, ky = -vt / q, s = Math.hypot(kx, ky) + 1e-6, F = mu * N * Math.sin(1.42 * Math.atan(8.5 * s)); return [F * kx / s, F * ky / s, s, kx]; };
     const vf = this.vy + A * this.r, vrr = this.vy - B * this.r, vlf = this.vx * cd + vf * sd, vtf = -this.vx * sd + vf * cd, f = tyre(vlf, vtf, this.wf, Nf), q = tyre(this.vx, vrr, this.wr, Nr);

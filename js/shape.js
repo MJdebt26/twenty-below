@@ -144,7 +144,7 @@ TB.shape.hand = (S = .0025) => {
   g.setAttribute('aAO', new THREE.Float32BufferAttribute(ao, 1)); return { g, wrist: [.0665, -.053, .1205] };
 };
 // a winter jacket's sleeve, one metre long before it is stretched from wrist to elbow (y runs up the arm)
-TB.shape.sleeve = (seed = 0) => { const nu = 60, nv = 120, r = (a, t) => { const X = Math.cos(a), Z = Math.sin(a), f = .0405 + .024 * ss(0, .8, t); if (t < .10) return f * .97 + .0022 * Math.sin(Math.min(1, t / .10) * 3.14) + .0012 * n3(X * 3, t * 30, Z * 3 + seed);
+TB.shape.sleeve = (seed = 0) => { const nu = 60, nv = 120, r = (a, t) => { const X = Math.cos(a), Z = Math.sin(a), f = .0385 + .019 * ss(0, .8, t); if (t < .10) return f * .97 + .0022 * Math.sin(Math.min(1, t / .10) * 3.14) + .0012 * n3(X * 3, t * 30, Z * 3 + seed);
     // folds: sharp ridges that wander round the arm, deepest where cloth piles up above the cuff and at the elbow
     const v = t * 13 + n3(X * 1.1, t * 5, Z * 1.1 + seed) * 1.9 + X * .7, q = Math.abs(v - Math.floor(v) - .5) * 2, k = .35 + .65 * Math.exp(-Math.pow((t - .17) / .13, 2)) + .5 * ss(.5, .9, t), g = .5 + .5 * n3(X * 1.6 + 9, t * 6, Z * 1.6 + seed); return f + ss(.10, .16, t) * (.0125 * k * g * Math.pow(q, 1.6) + .0040 * n3(X * 2.2, t * 11, Z * 2.2 + seed) + .0014 * n3(X * 7, t * 42, Z * 7 + seed)); };
   return sheet(nu, nv, (u, v) => { const a = u * 6.28319, t = Math.max(0, v - .03) / .97, q = v < .03 ? .034 + (r(a, 0) - .034) * v / .03 : r(a, t); return [Math.cos(a) * q, t, Math.sin(a) * q]; }, true); };
