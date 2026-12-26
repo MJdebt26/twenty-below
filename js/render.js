@@ -30,8 +30,25 @@ TB.Renderer = class {
   // switch level: every shader is rebuilt with shorter or longer loops, every buffer with a new size
   setLevel(n) {
     this.level = n; const Q = TB.LEVELS[n]; this.fixed(); this.W = this.FW = 0; this.snow.instanceCount = Q.snow; this.scale = Q.start; this.cabK = 1;
-    const seen = new Set(), fix = (m) => { if (!m || seen.has(m) || !m.isShaderMaterial) return; seen.add(m); m.defines = { ...m.defines, LITE: n }; m.needsUpdate = true; };
+    const seen = new Set(), fix = (m) => { if (!m || seen.has(m) || !m.isShaderMaterial) return; seen.add(m); if (m.defines?.LITE === n) return; m.defines = { ...m.defines, LITE: n }; m.needsUpdate = true; };
     for (const s of [this.scene, this.cab?.inside, this.glassScene, this.flakeScene]) s?.traverse((o) => fix(o.material)); for (const k in TB.shared || {}) fix(TB.shared[k]); for (const m of [this.vol, this.fog, this.motion, this.copy, this.sharp, this.down, this.up, this.final]) fix(m);
+  }
+  // how fast is this graphics chip? One small, heavy picture drawn a few times: milliseconds, after a short run-up so it is awake
+  bench() {
+    const gl = this.r.getContext(), m = new THREE.RawShaderMaterial({ vertexShader: 'attribute vec3 position;void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'precision highp float;uniform float k;void main(){vec2 p=gl_FragCoord.xy*.013+k;vec3 c=vec3(0.);for(int i=0;i<60;i++){vec2 q=p*(1.+float(i)*.07);vec2 f=fract(sin(vec2(dot(q,vec2(12.98,78.2)),dot(q,vec2(39.3,11.1))))*437.5);c+=pow(abs(vec3(f,f.x*f.y)),vec3(2.2))*exp(-f.y);}gl_FragColor=vec4(c/60.,1.);}', uniforms: { k: { value: 0 } }, depthTest: false }), t = new THREE.WebGLRenderTarget(512, 512, { depthBuffer: false }), b = new Uint8Array(4);
+    const go = (n) => { const t0 = performance.now(); for (let i = 0; i < n; i++) { m.uniforms.k.value = i; this.pass(m, t); } this.r.readRenderTargetPixels(t, 0, 0, 1, 1, b); return (performance.now() - t0) / n; }; go(1); const t0 = performance.now(); let best = go(4); while (performance.now() - t0 < 70) best = Math.min(best, go(4)); t.dispose(); m.dispose(); this.r.setRenderTarget(null); return best;
+  }
+  // hand every shader to the graphics driver at once, so it can prepare them side by side while the page gets on with other things
+  kick() {
+    const r = this.r, g = this.fs.geometry, all = new THREE.Scene(); for (const m of [this.vol, this.fog, this.motion, this.copy, this.sharp, this.down, this.up, this.final]) all.add(new THREE.Mesh(g, m));
+    r.setRenderTarget(this.main); for (const s of [this.scene, this.cab?.inside, this.glassScene, this.flakeScene, all]) if (s) r.compile(s, this.cam); r.setRenderTarget(null);
+  }
+  // wait for them without freezing the page, draw everything once, then wait for the chip to finish that too. on: progress, 0 to 1
+  async warm(draw, on = () => {}) {
+    const { r } = this, gl = r.getContext(), P = r.info.programs, nap = (ms) => new Promise((ok) => setTimeout(ok, ms)), t0 = performance.now(); this.kick();
+    for (let n = 0; n < P.length && performance.now() - t0 < 40000;) { await nap(16); n = P.filter((p) => p.isReady()).length; on(n / P.length * .6); }
+    let t = performance.now(); for (const p of P) { try { p.getUniforms(); p.getAttributes(); } catch {} if (performance.now() - t > 12) { await nap(0); t = performance.now(); } } on(.65);
+    draw(); const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); for (let k = 0, t1 = performance.now(); s && performance.now() - t1 < 30000 && gl.getSyncParameter(s, gl.SYNC_STATUS) !== gl.SIGNALED; k++) { await nap(16); on(.65 + .35 * (1 - Math.exp(-k / 60))); } gl.deleteSync(s); on(1);
   }
   setGlass(geo, root) { const m = new THREE.Mesh(geo, this.glass); m.frustumCulled = false; m.matrixAutoUpdate = false; this.glassMesh = m; this.glassRoot = root; this.glassScene.add(m); }
   setCab(cab) { this.cab = cab; const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.sharp); m.frustumCulled = false; m.renderOrder = -100; m.name = 'world'; this.back = m; cab.inside.add(m); }

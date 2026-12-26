@@ -10,14 +10,14 @@ const upAt = (p, g) => { let u = 5700; for (let i = 1; i < UP.length; i++) if (p
 const downAt = (p, g, braking) => { const st = GEARS[g - 2] / GEARS[g - 1]; return Math.max(braking ? 1200 : 1030, Math.min(mix(.52, .66, ss(.72, .95, p)) * upAt(p, g - 1), 4300) / st); };
 TB.Truck = class {
   constructor() { this.four = 1; this.stab = 1; this.reset({ x: 0, z: 0, a: 0 }, 0, 1.9); }
-  reset(p, s, d) { Object.assign(this, { x: p.x + Math.cos(p.a) * d, z: p.z + Math.sin(p.a) * d, yaw: p.a, vx: 0, vy: 0, r: 0, wf: 0, wr: 0, s, d, gear: 1, from: 1, shift: 0, shDur: .3, dem: 0, dwell: 9, lastDir: 0, demAt: 0, wantT: 0, wantDir: 0, man: false, gp: 0, rpm: 620, steer: 0, col: 0, st: 0, thr: 0, brk: 0, hb: 0, ax: 0, ay: 0, slip: 0, y: 0, vyy: 0, pitch: 0, roll: 0, vp: 0, vr: 0, rev: false, revT: 0, load: 0, surf: 0, fresh: true, thump: 0, hit: null, engineOn: 1 }); }
+  reset(p, s, d) { Object.assign(this, { x: p.x + Math.cos(p.a) * d, z: p.z + Math.sin(p.a) * d, yaw: p.a, vx: 0, vy: 0, r: 0, wf: 0, wr: 0, s, d, gear: 1, from: 1, shift: 0, shDur: .3, dem: 0, dwell: 9, lastDir: 0, demAt: 0, wantT: 0, wantDir: 0, man: false, gp: 0, rpm: 620, steer: 0, col: 0, cv: 0, st: 0, thr: 0, brk: 0, hb: 0, ax: 0, ay: 0, slip: 0, y: 0, vyy: 0, pitch: 0, roll: 0, vp: 0, vr: 0, rev: false, revT: 0, load: 0, surf: 0, fresh: true, thump: 0, hit: null, engineOn: 1 }); }
   update(dt, inp, road, hits) {
     const v = Math.hypot(this.vx, this.vy), sp = Math.max(Math.abs(this.vx), .1);
     // steering: keys ease in and out, the front wheels lean into a slide by themselves like a real caster does
     const lim = clamp(Math.atan(WB * .62 * G * 1.35 / Math.max(v * v, 1)) + .045, .07, .56), away = Math.abs(inp.steer) > Math.abs(this.st), rate = inp.analog ? 9 : away ? mix(.80, 2.6, ss(2, 10, v)) : mix(1.5, 4.2, ss(2, 10, v)); this.st += clamp(inp.steer - this.st, -rate * dt, rate * dt);
     const beta = this.vx > 3 ? Math.atan2(this.vy - B * this.r * (1 - ss(5, 12, v)), this.vx) : 0, want = this.st * lim + clamp(beta * (.72 + .20 * this.stab), -.42, .42); this.steer = TB.damp(this.steer, clamp(want, -.58, .58), 14, dt);
     // the steering wheel: a turn and a half each way, quicker near the middle, and no faster than arms (or a freely spinning rim) can go
-    const ct = this.steer * (11 + 9.2 * Math.abs(this.steer)), cr = 17 * dt; this.col += clamp((ct - this.col) * (1 - Math.exp(-22 * dt)), -cr, cr);
+    const ct = this.steer * (11 + 9.2 * Math.abs(this.steer)), w = 15; /* the wheel has weight: it gathers speed, and an arm can only turn it so fast */ this.cv = clamp((this.cv + (ct - this.col) * w * w * dt) / (1 + 2 * w * dt), -6.9, 6.9); this.want = ct; this.col += this.cv * dt;
     // pedals; holding the brake at a stop selects reverse
     let t = inp.throttle, b = inp.brake; if (this.rev) { if (inp.throttle > .1 && this.vx > -.6) this.rev = false; else { t = inp.brake; b = inp.throttle; } } else if (inp.brake > .1 && this.vx < .4) { this.revT += dt; if (this.revT > .30) { this.rev = true; this.revT = 0; } } else this.revT = 0;
     // a key is all or nothing, so holding it squeezes the pedal down: part way at once, the rest over a second or so

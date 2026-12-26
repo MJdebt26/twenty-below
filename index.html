@@ -3,11 +3,14 @@
 <title>Twenty Below</title>
 <meta name="description" content="A night drive through the snow in a 2018 Silverado. Plays in your browser.">
 <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png"><link rel="manifest" href="manifest.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <meta property="og:type" content="website"><meta property="og:title" content="Twenty Below"><meta property="og:description" content="A night drive through the snow in a 2018 Silverado. Plays in your browser.">
 <meta property="og:url" content="https://mjdebt26.github.io/twenty-below/"><meta property="og:image" content="https://mjdebt26.github.io/twenty-below/preview.jpg"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="720">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#020406">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js","https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.min.js"}}</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js"><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.min.js"><link rel="preload" as="image" href="poster.webp" fetchpriority="high">
+<link rel="preload" as="script" href="js/core.js"><link rel="preload" as="script" href="js/shaders.js"><link rel="preload" as="script" href="js/photo.js"><link rel="preload" as="script" href="js/photo2.js"><link rel="preload" as="script" href="js/shape.js"><link rel="preload" as="script" href="js/shell.js"><link rel="preload" as="script" href="js/hands.js"><link rel="preload" as="script" href="js/sleeve.js"><link rel="preload" as="script" href="js/cloth.js"><link rel="preload" as="script" href="js/wide.js"><link rel="preload" as="script" href="js/cockpit.js"><link rel="preload" as="script" href="js/render.js"><link rel="preload" as="script" href="js/world.js"><link rel="preload" as="script" href="js/drive.js"><link rel="preload" as="script" href="js/wreck.js"><link rel="preload" as="script" href="js/sound.js"><link rel="preload" as="script" href="js/game.js">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap">
 <style>
 :root{color-scheme:dark;--green:#00694a;--yellow:#ffc20a;--ink:#f3f7fa;--soft:#b9c6d0;--l:max(22px,env(safe-area-inset-left));--r:max(22px,env(safe-area-inset-right));--t:max(18px,env(safe-area-inset-top));--b:max(20px,env(safe-area-inset-bottom))}
@@ -17,8 +20,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#020406;color:var(--in
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}
 :focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
-#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#020406;z-index:9;transition:opacity .6s;text-align:center;padding:20px}#load.done{opacity:0;pointer-events:none}
-#load b{font-size:34px;font-weight:700;line-height:1.05}#load i{display:block;width:220px;height:4px;background:#ffffff22;border-radius:4px;overflow:hidden}#load i:before{content:"";display:block;height:100%;width:var(--p,5%);background:var(--ink);transition:width .3s}#load span{color:var(--soft)}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#020406 url(poster.webp) center/cover;z-index:1;transition:opacity .7s;text-align:center;padding:20px}#load.done{opacity:0;pointer-events:none}
+#load b{font-size:34px;font-weight:700;line-height:1.05;display:none}#load i{position:absolute;left:0;right:0;bottom:0;height:4px;overflow:hidden}#load i:before{content:"";display:block;height:100%;width:var(--p,4%);background:#f3f7fa;transition:width .35s;box-shadow:0 0 12px #fff8}#load span{display:none;color:#e6eef3;text-shadow:0 1px 8px #000}
+body.want #menu{display:none!important}body.want #load{z-index:9;box-shadow:inset 0 0 0 100vmax #0204069e}body.want #load b,body.want #load span,#load.bad span{display:block}body.want #load i{position:static;width:220px;border-radius:4px;background:#ffffff33}body.want #load i:before{box-shadow:none}#load.bad{z-index:9;background:#020406}
 .sheet{position:fixed;inset:0;display:grid;place-items:center;padding:var(--t) var(--r) var(--b) var(--l);overflow:auto;z-index:3}
 #menu{align-content:start;gap:clamp(14px,3vh,30px);padding-top:clamp(20px,8vh,90px);background:linear-gradient(#0204068c,#02040626 55%,#02040600 75%)}
 h1{margin:0;font-weight:700;font-size:clamp(38px,6vw,64px);line-height:1;letter-spacing:-.02em;text-align:center;text-shadow:0 2px 22px #000a}
@@ -56,7 +60,7 @@ kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2p
 .note{grid-column:1/-1;color:var(--soft);font-size:15px}
 </style></head>
 <body data-mode="menu">
-<div id="load"><b>Twenty Below</b><i></i><span id="loadT">Warming up the engine</span></div>
+<div id="load"><b>Twenty Below</b><i></i><span id="loadT">Starting the truck</span></div>
 <canvas id="view" tabindex="-1" aria-label="View from the driver’s seat of a pickup on a snowy road at night"></canvas>
 <div id="hud">
   <div id="trip"><div id="big">0.00 mi</div><div id="sub"></div><i><span id="bar"></span></i></div>
@@ -98,18 +102,21 @@ kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:2p
   <div class="kk"><span><kbd>W</kbd><kbd>S</kbd>Gas and brake</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>H</kbd>High beams</span><span><kbd>L</kbd>Cab light</span><span><kbd>F</kbd>2WD or 4WD</span><span><kbd>T</kbd>StabiliTrak</span><span><kbd>O</kbd>Change station</span><span><kbd>B</kbd>Horn</span><span><kbd>Q</kbd><kbd>E</kbd>Shift down, up</span><span><kbd>G</kbd>Automatic or manual</span><span><kbd>C</kbd>Hold to zoom</span><span><kbd>R</kbd>Back on the road</span><span><kbd>U</kbd>Hide readouts</span><span><kbd>M</kbd>Mute</span></div>
   <button class="btn go" id="closeSet" style="width:100%">Done</button></div></section>
 <div id="touch"><div><button data-k="l" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-k="r" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button data-k="b" class="tb" aria-label="Brake"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button></div><div><button data-k="b" aria-label="Brake"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button><button data-k="g" aria-label="Gas"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button></div></div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
+<script>
+// the menu works from the first moment: a choice made before the game is ready is kept and carried out
+window.early = { on: true }; document.addEventListener('click', (e) => { const b = early.on && e.target.closest('button'); if (!b) return; e.stopImmediatePropagation(); e.preventDefault(); early.id = b.id; document.body.classList.add('want'); try { early.ac ??= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); early.ac.resume(); } catch {} }, true);
+</script>
 <script type="module">
-const load = document.getElementById('load'), say = (t, p) => { document.getElementById('loadT').textContent = t; if (p) load.style.setProperty('--p', p + '%'); };
+const load = document.getElementById('load'), say = (p) => load.style.setProperty('--p', p + '%'), files = ['core', 'shaders', 'photo', 'photo2', 'shape', 'shell', 'hands', 'sleeve', 'cloth', 'wide', 'cockpit', 'render', 'world', 'drive', 'wreck', 'sound', 'game'];
 try {
-  window.THREE = await import('three'); say('Scraping the windshield', 25);
-  const files = ['core', 'shaders', 'photo', 'photo2', 'shape', 'shell', 'hands', 'sleeve', 'cloth', 'wide', 'cockpit', 'render', 'world', 'drive', 'sound', 'game'];
-  for (const [i, f] of files.entries()) { await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'js/' + f + '.js'; s.onload = ok; s.onerror = () => no(new Error('js/' + f + '.js did not load')); document.head.append(s); }); say('Scraping the windshield', 25 + i * 4.5); }
-  await Promise.race([Promise.all(['500', '600', '700', '800'].map((w) => document.fonts.load(w + ' 40px Overpass'))), new Promise((r) => setTimeout(r, 2500))]); say('Pulling out of the driveway', 90); await new Promise((r) => setTimeout(r, 40));
-  if (new URLSearchParams(location.search).has('debug')) TB.debug = 1;
-  const go = async (data) => { await TB.start(data || {}); say('', 100); load.classList.add('done'); setTimeout(() => load.remove(), 700); };
+  const fonts = Promise.race([Promise.all(['500', '600', '700', '800'].map((w) => document.fonts.load(w + ' 40px Overpass'))), new Promise((r) => setTimeout(r, 2500))]);
+  window.THREE = await import('three'); say(8); let n = 0;
+  // all at once, run in this order
+  await Promise.all(files.map((f) => new Promise((ok, no) => { const s = document.createElement('script'); s.async = false; s.src = 'js/' + f + '.js'; s.onload = () => { say(8 + ++n / files.length * 22); ok(); }; s.onerror = () => no(new Error('js/' + f + '.js did not load')); document.head.append(s); })));
+  await fonts; if (new URLSearchParams(location.search).has('debug')) TB.debug = 1; await new Promise((r) => setTimeout(r));
+  const go = async (data) => { await TB.start({ ...data, say: (k) => say(30 + k * 70) }); early.on = false; document.body.classList.remove('want'); load.classList.add('done'); setTimeout(() => load.remove(), 900); if (early.id) document.getElementById(early.id)?.click(); };
   const hot = window.claude?.hot; if (hot?.ready) hot.ready(go); else await go(hot?.data);
-} catch (e) { console.error(e); say(/WebGL/i.test(e.message) ? 'This game needs WebGL, which this browser has turned off.' : 'The game could not start: ' + e.message); }
+} catch (e) { console.error(e); load.classList.add('bad'); document.getElementById('loadT').textContent = /WebGL/i.test(e.message) ? 'This game needs WebGL, which this browser has turned off.' : 'The game could not start: ' + e.message; }
 </script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body></html>

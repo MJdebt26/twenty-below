@@ -442,9 +442,11 @@ void main(){vec3 c=texture2D(uSrc,vUv).rgb;float z=texture2D(uDepth,vUv).r;float
   float g=.75+.5*texture2D(uNz,d.xz/(abs(d.y)+.35)*.12+uWind*uT*-.004).r;
   gl_FragColor=vec4(c*k+uFogC*g*(1.-k)+halos(uEye,d,min(T,900.))+v,1.);}`, u);
 // what a shutter would see: things smear along the way the truck is moving past them
-const motionPass = (u) => pass(RAY + `uniform sampler2D uSrc;uniform mat4 uVP;uniform vec3 uMV,uMW;uniform float uShut;uniform vec2 uPx;
-void main(){vec3 c=texture2D(uSrc,vUv).rgb;float zl=lin(texture2D(uDepth,vUv).r);if(zl<2.2||uShut<=0.){gl_FragColor=vec4(c,1.);return;}
-  vec3 r=rayDir(vUv);vec4 fw=uCW*vec4(0.,0.,-1.,0.);vec3 d=normalize(r);vec3 P=d*min(zl/max(dot(d,fw.xyz),.05),400.);vec3 m=-(uMV+cross(uMW,P))*uShut;
+const motionPass = (u) => pass(RAY + `uniform sampler2D uSrc;uniform mat4 uVP;uniform vec3 uMV;uniform float uShut;uniform vec2 uPx;
+void main(){vec3 c=texture2D(uSrc,vUv).rgb;vec3 r=rayDir(vUv);
+  // everything ahead stays sharp: only what slides past the side windows streaks
+  float sd=1.-abs(dot(normalize(r.xz),normalize(uMV.xz)));sd=smoothstep(.34,.80,sd);float zl=lin(texture2D(uDepth,vUv).r);if(zl<2.2||sd<=0.){gl_FragColor=vec4(c,1.);return;}
+  vec4 fw=uCW*vec4(0.,0.,-1.,0.);vec3 d=normalize(r);vec3 P=d*min(zl/max(dot(d,fw.xyz),.05),400.);vec3 m=-uMV*uShut*sd;
   vec4 q=uVP*vec4(uEye+P+m,1.);vec2 v=q.w>.3?(q.xy/q.w*.5+.5-vUv):vec2(0.);float l=length(v*vec2(1.,uPx.x/uPx.y));if(l<uPx.x*.6){gl_FragColor=vec4(c,1.);return;}v*=min(1.,.055/l);
 #if LITE==0
   const int N=11;
@@ -454,7 +456,7 @@ void main(){vec3 c=texture2D(uSrc,vUv).rgb;float zl=lin(texture2D(uDepth,vUv).r)
   const int N=5;
 #endif
   float j=ign(gl_FragCoord.xy);vec3 s=c;float w=1.;for(int i=0;i<N;i++){vec2 u=vUv+v*((float(i)+j)/float(N)-.5);if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)continue;float z=lin(texture2D(uDepth,u).r);float k=step(2.2,z)*mix(1.,.25,smoothstep(1.3,2.5,z/zl));s+=min(texture2D(uSrc,u).rgb,vec3(30.))*k;w+=k;}
-  gl_FragColor=vec4(s/w,1.);}`, { uSrc: { value: null }, uVP: { value: new THREE.Matrix4() }, uMV: v3(), uMW: v3(), uShut: { value: 0 }, uPx: { value: new THREE.Vector2() }, ...u });
+  gl_FragColor=vec4(s/w,1.);}`, { uSrc: { value: null }, uVP: { value: new THREE.Matrix4() }, uMV: v3(), uShut: { value: 0 }, uPx: { value: new THREE.Vector2() }, ...u });
 // stars round street lamps and headlights, as a cold windshield and a lens draw them
 const glareMat = () => world({
   transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uDepth: { value: null }, uCam: { value: new THREE.Vector2(.04, 900) }, uRes: { value: new THREE.Vector2(1, 1) } },
