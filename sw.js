@@ -1,6 +1,6 @@
 // Keeps a copy of the game so it opens fast and works offline. The newest version always wins when there is a connection.
 const C = 'twenty-below-1', FIXED = /cdn\.jsdelivr\.net|fonts\.(googleapis|gstatic)\.com/;
-const ALL = ['./', 'js/cockpit.js', 'js/core.js', 'js/drive.js', 'js/cloth.js', 'js/game.js', 'js/hands.js', 'js/photo.js', 'js/photo2.js', 'js/wide.js', 'js/render.js', 'js/shaders.js', 'js/shape.js', 'js/shell.js', 'js/sleeve.js', 'js/sound.js', 'js/trim.js', 'js/world.js', 'icon.svg', 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js', 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js'];
+const ALL = ['./', 'js/cockpit.js', 'js/core.js', 'js/drive.js', 'js/cloth.js', 'js/game.js', 'js/hands.js', 'js/photo.js', 'js/photo2.js', 'js/wide.js', 'js/render.js', 'js/shaders.js', 'js/shape.js', 'js/shell.js', 'js/sleeve.js', 'js/sound.js', 'js/world.js', 'icon.svg', 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js', 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js'];
 // one file failing must not stop the rest
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(C).then((c) => Promise.allSettled(ALL.map((f) => c.add(f))))); });
 self.addEventListener('activate', (e) => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== C && k.startsWith('twenty-below')) await caches.delete(k); await self.clients.claim(); })()));
